@@ -1,6 +1,6 @@
 # AFTERLIGHT — Architecture (binding technical contract)
 
-Status: **binding**. This document is the contract between the foundation engineer and eleven module engineers who implement in parallel, in the same working tree, without seeing each other. The game design is in `docs/GAME_DESIGN.md` (German); ids and numbers there and here are the same. Where this document and the design document disagree on a *type or signature*, this document wins; where they disagree on a *number or text*, the design document wins.
+Status: **binding** (v1.1, revised after design and architecture review). This document is the contract between the foundation engineer and eleven module engineers who implement in parallel, in the same working tree, without seeing each other. The game design is in `docs/GAME_DESIGN.md` (German); ids and numbers there and here are the same. Where this document and the design document disagree on a *type or signature*, this document wins; where they disagree on a *number or text*, the design document wins.
 
 Rules of the road:
 
@@ -25,6 +25,8 @@ Rules of the road:
 | Simulation | Pure deterministic TypeScript, no DOM/three imports, fixed timestep, node-testable |
 | Save | Versioned JSON in `localStorage` (mirrored to Capacitor Preferences on Android), with migrations |
 | Monetisation | None. No ads, no IAP, no network calls at runtime |
+| Performance | Target 60 fps on a mid-range Android phone; the quality preset is chosen by a boot benchmark, with an honest fallback ladder down to a 30 fps cap (section 18) |
+| World | The playable map is **flat** (all cells at height 0). Canyon and hill districts are conveyed by border meshes and ground shading only (section 14.1) |
 
 ### 1.1 Toolchain pins (verified with `npm view` on 2026-12-09; Node 22.23, npm 10.9)
 
@@ -33,7 +35,7 @@ Runtime dependencies: `three@0.187.0`, `@capacitor/core@8.6.3`, `@capacitor/andr
 Dev dependencies: `typescript@7.0.2` (typecheck only; Vite transpiles), `vite@8.4.2`, `vitest@5.1.2`, `@types/three@0.187.0`, `oxlint@1.97.0`, `@capacitor/cli@8.6.3`.
 
 - **Capacitor 8, not 9:** the Capacitor 9 CLI requires Node ≥ 24 and does not run in this sandbox.
-- **Playwright is preinstalled globally.** Do not add it to `package.json`, do not run `playwright install`. E2E scripts are CommonJS (`tests/e2e/*.cjs`) and use `require('playwright')`.
+- **Playwright is preinstalled globally in the sandbox.** Do not add it to `package.json`, do not run `playwright install` in the sandbox. E2E scripts are CommonJS (`tests/e2e/*.cjs`) and obtain Playwright only through `tests/e2e/pw.cjs`, which tries `require('playwright')` and then `createRequire` against every entry of `NODE_PATH` and the global npm root (`npm root -g`). CI (and only CI) installs it ad hoc with `npm i --no-save playwright && npx playwright install --with-deps chromium` (section 20).
 - No Android SDK in the sandbox. `npx cap sync android` works locally; the APK is built in CI only.
 
 ### 1.2 npm scripts (foundation provides)
@@ -50,7 +52,7 @@ Dev dependencies: `typescript@7.0.2` (typecheck only; Vite transpiles), `vite@8.
 | `npm run shots` | `node tests/e2e/shots.cjs` (writes screenshots to `artifacts/shots/`, git-ignored) |
 | `npm run android:sync` | `npm run build && npx cap sync android` |
 
-`tsconfig.sim.json` compiles `src/core`, `src/content`, `src/sim` with `lib: ["ES2022"], types: []`, so `document`, `window`, `performance`, `console` and timers are compile errors there. Test files are excluded from that project.
+`tsconfig.sim.json` compiles `src/core`, `src/content`, `src/sim` with `lib: ["ES2022"], types: []`, so `document`, `window`, `performance`, `console`, timers **and every DOM type (`HTMLElement`, `HTMLCanvasElement`, `Blob`, `PointerEvent` …)** are compile errors there. Consequently nothing in `src/core` (including `core/ports.ts`) may mention a DOM type; factory functions that take DOM objects are declared where they are implemented (`src/render/index.ts`, `src/ui/index.ts`, `src/audio/index.ts`, `src/platform/index.ts`), not in core. Test files are excluded from that project.
 
 ---
 
@@ -66,7 +68,8 @@ src/
     story/                 chapters, dialogues, echos, specialists, expedition nodes/events, grammar …
     strings/               German string tables, one file per owner (section 11)
   sim/
-    kernel/                createSim, clock, rng streams, events, modifiers, effects, requirements, stats (foundation)
+    index.ts               composition: builds the SystemSet from the four systems and exports createGameSim (foundation, then app-integration)
+    kernel/                createSim, clock, rng streams, events, modifiers, effects, requirements, stats (foundation); imports nothing but core
     save/                  serialize, migrate, sanitize
     city/                  world generation, placement, construction, ruins, landmarks, megaprojects, pickups
     light/                 light field, network, energy, day/night pressure, Dämmerquellen, Dämmerflut
@@ -74,7 +77,8 @@ src/
     narrative/             expeditions, specialists, story director, echos, endings, legacy, tutorial
   app/                     composition root, GameHost, settings store, debug/test hook
   render/
-    shared/                RenderContext, RenderLayer, shared uniforms, shared GLSL chunk, palette
+    index.ts               composition: createRenderer = createRendererCore + buildings layer + life layer (render-world)
+    shared/                RenderContext, RenderLayer, shared uniforms, shared GLSL chunk, palette (types and constants only, no layer factories)
     world/                 Renderer facade, lighting rig, sky, ground, water, light-field texture, Dämmer, camera, input, picking, quality, post
     buildings/             procedural geometry kit, blueprints, chunk batcher, ruins, landmarks, megastructures, greenery, ghost, thumbnails
     life/                  agents (citizens, drones, convoy, maglev), beams, particles, pickups, Schemen
@@ -85,10 +89,10 @@ src/
     screens/               title, expeditions, event dialog, research, Wachbuch, Stadt, specialists, settings, chapter/ending/offline, photo mode
   platform/                Platform interface implementations (web, capacitor)
 tests/
-  fixtures/                test content + state builders (foundation)
+  fixtures/                test content, fake systems, state builders (foundation)
   kernel/                  foundation tests
   <module-id>/             one directory per module
-  content/                 content validation (split by file, see section 3)
+  content/                 content validation: city.test.ts, story.test.ts (their content modules), cross.test.ts (app-integration)
   integration/             full-content playthrough bot, determinism (app-integration)
   e2e/                     Playwright scripts (app-integration)
 android/                   Capacitor Android project
@@ -101,16 +105,25 @@ scripts/                   gen-icons.mjs and other build helpers
 
 | Layer | May import | Must not import |
 |---|---|---|
-| `core` | nothing | anything |
+| `core` | nothing | anything; no DOM types |
 | `content` | `core` | everything else; no logic beyond pure data construction |
-| `sim/*` | `core`, `sim/kernel`, own directory; **types only** from `content` | other sim modules' directories, three, DOM, `Date`, `Math.random`, `console` |
+| `sim/kernel` | `core` | everything else (the kernel never imports a system; systems are passed in) |
+| `sim/<system>` (`city`, `light`, `economy`, `narrative`) | `core` (except `core/ports`), `sim/kernel`, own directory; **types only** from `content` | other systems' directories, `sim/index.ts`, three, DOM, `Date`, `Math.random`, `console` |
+| `sim/save` | `core` | everything else (it works on `GameState`, never on a `Sim`) |
+| `sim/index.ts` | `core`, `sim/kernel`, the four system directories | everything else. **This is the only file that imports more than one system.** |
 | `app` | everything | — |
-| `render/*` | `core`, `render/shared`, own directory, `three` | `sim/*` (read state through `SimView` only), `ui`, `audio` |
+| `render/<layer>` (`world`, `buildings`, `life`) | `core`, `render/shared`, own directory, `three` | other layers' directories, `sim/*` (read state through `SimView` only), `ui`, `audio` |
+| `render/shared` | `core`, `three` | everything else |
+| `render/index.ts` | `core`, `render/shared`, `render/world`, `render/buildings`, `render/life` | everything else. **This is the only file that imports more than one render layer.** |
 | `audio` | `core` | three, DOM other than WebAudio, `ui`, `sim/*` |
-| `ui/*` | `core`, `ui/kit`, own directory | three, `sim/*`, `render/*` (use `RenderPort` from `core/ports`) |
+| `ui/kit` | `core` | three, `sim/*`, `render/*`, `ui/hud`, `ui/screens` |
+| `ui/hud`, `ui/screens` | `core`, `ui/kit`, own directory | three, `sim/*`, `render/*` (use `RenderPort` from `core/ports`), each other |
+| `ui/index.ts` | `core`, `ui/kit` | everything else (`registerHud` / `registerScreens` are called by `src/main.ts`) |
 | `platform` | `core`, `@capacitor/*` | everything else |
+| `tests/<module-id>` | the module's own paths, `core`, `sim/kernel`, `tests/fixtures` | other modules' paths, real content (`src/content/**`), `src/sim/index.ts` |
+| `tests/integration`, `tests/content`, `tests/e2e` | everything | — |
 
-Sim systems never call each other. They communicate through `GameState`, `Derived`, events and modifiers (section 7).
+Sim systems never import each other. They communicate through `GameState`, `Derived`, events, modifiers and the query objects in `ctx.q` (section 7.3), which the kernel assembles from the `SystemSet` it is given.
 
 ### 2.2 Naming conventions
 
@@ -133,32 +146,35 @@ The foundation creates **every** file path named below, either fully implemented
 | Path | Content |
 |---|---|
 | `package.json`, lockfile, `tsconfig*.json`, `vite.config.ts`, `vitest.config.ts`, `.oxlintrc.json`, `.gitignore`, `index.html`, `capacitor.config.ts` | ✔ scaffold |
-| `src/core/**` | ✔ all contracts of sections 4–11 and 13.1–13.4 (`UiScreenId`, `UiAnchorId` and `FocusTarget` are also declared in core; `UiPort`, `ScreenDef`, `UiDeps` live in `src/ui/kit/api.ts`) |
+| `src/core/**` | ✔ all contracts of sections 4–11 and the interfaces of 13.1–13.4. `UiScreenId`, `UiAnchorId` and `FocusTarget` are declared **once**, in `core/ids.ts`; `src/ui/kit/api.ts` re-exports them and declares `UiPort`, `ScreenDef`, `UiDeps` |
 | `src/sim/kernel/**` | ✔ kernel (section 7) |
+| `src/sim/index.ts` | ✔ `SYSTEMS: SystemSet` and `createGameSim` (ownership passes to `app-integration`; the four systems never edit it) |
 | `src/sim/save/**` | ✔ v1 serialize/migrate/sanitize (ownership passes to `app-integration`) |
 | `src/content/index.ts` | ✔ assembles `ContentDB` from the module files |
 | `src/content/strings/index.ts`, `src/content/strings/de/common.ts` | ✔ `t()` backing tables; common strings (resource names, units, generic buttons) |
-| `tests/fixtures/**`, `tests/kernel/**` | ✔ `makeTestContent()`, `makeTestSim()`, kernel tests, architecture test |
+| `tests/fixtures/**`, `tests/kernel/**` | ✔ `makeTestContent()`, the four **fake systems** (section 19), `makeTestSim()`, `fastForward()`, kernel tests, architecture test |
 | Every stub file of every module | compiling stubs: 4 no-op sim systems, minimal content (enough for a bootable sandbox: Leuchtfeuer, Unterschlupf, 6 starter buildings, 1 district), a renderer that shows ground + boxes for buildings, a HUD with resource chips and a build list |
-| `src/app/**`, `src/platform/**`, `src/ui/kit/**`, `src/render/shared/**` | ✔ working first versions (ownership passes as listed below) |
+| `src/app/**`, `src/platform/**`, `src/ui/kit/**`, `src/ui/index.ts`, `src/render/shared/**`, `src/render/index.ts` | ✔ working first versions (ownership passes as listed below) |
 | `android/**`, `.github/workflows/**`, `public/**`, `scripts/**` | ✔ generated Capacitor project, workflows, manifest (ownership passes to `app-integration`) |
 
 ### 3.1 Parallel modules (disjoint ownership)
 
 | Module id | Owns | Exports that others rely on |
 |---|---|---|
-| `sim-city` | `src/sim/city/**`, `tests/sim-city/**` | `citySystem: SimSystem`, `generateWorld(content, seed): WorldGen`, `createCityQueries(ctx): CityQueries` |
-| `sim-light` | `src/sim/light/**`, `tests/sim-light/**` | `lightSystem: SimSystem`, `createLightQueries(ctx): LightQueries` |
-| `sim-economy` | `src/sim/economy/**`, `tests/sim-economy/**` | `economySystem: SimSystem`, `createEconomyQueries(ctx): EconomyQueries` |
-| `sim-narrative` | `src/sim/narrative/**`, `tests/sim-narrative/**` | `narrativeSystem: SimSystem`, `createNarrativeQueries(ctx): NarrativeQueries` |
+| `sim-city` | `src/sim/city/**`, `tests/sim-city/**` | `citySystem: SimSystem<CityQueries>`, `generateWorld(content: ContentDB, seed: number): WorldGen` |
+| `sim-light` | `src/sim/light/**`, `tests/sim-light/**` | `lightSystem: SimSystem<LightQueries>` |
+| `sim-economy` | `src/sim/economy/**`, `tests/sim-economy/**` | `economySystem: SimSystem<EconomyQueries>` |
+| `sim-narrative` | `src/sim/narrative/**`, `tests/sim-narrative/**` | `narrativeSystem: SimSystem<NarrativeQueries>` |
 | `content-city` | `src/content/city/**`, `src/content/strings/de/city.ts`, `tests/content/city.test.ts` | `cityContent: CityContent` |
 | `content-story` | `src/content/story/**`, `src/content/strings/de/story.ts`, `tests/content/story.test.ts` | `storyContent: StoryContent` |
-| `render-world` | `src/render/world/**`, `src/render/shared/**`, `src/render/index.ts`, `tests/render-world/**` | `createRenderer(canvas, game, opts): Promise<RenderPort>` |
-| `render-buildings` | `src/render/buildings/**`, `tests/render-buildings/**` | `createBuildingsLayer(rc): BuildingsLayer` |
-| `life-fx-audio` | `src/render/life/**`, `src/audio/**`, `tests/life-fx-audio/**` | `createLifeLayer(rc): RenderLayer`, `createAudio(): AudioPort` |
-| `ui-hud-build` | `src/ui/kit/**`, `src/ui/hud/**`, `src/ui/index.ts`, `src/content/strings/de/hud.ts`, `tests/ui-hud-build/**` | `createUi(root, deps): UiPort`, `registerHud(ui)` |
-| `ui-screens` | `src/ui/screens/**`, `src/content/strings/de/screens.ts`, `tests/ui-screens/**` | `registerScreens(ui)` |
-| `app-integration` | `src/app/**`, `src/main.ts`, `src/platform/**`, `src/sim/save/**`, `tests/integration/**`, `tests/e2e/**`, `android/**`, `public/**`, `scripts/**`, `.github/**`, `README.md`, `docs/contract-gaps/RESOLVED.md` | the shipped game |
+| `render-world` | `src/render/world/**`, `src/render/shared/**`, `src/render/index.ts`, `tests/render-world/**` | `createRendererCore(canvas, game, opts, layers): Promise<RenderPort>` (`src/render/world/index.ts`); `createRenderer(canvas, game, opts): Promise<RenderPort>` (`src/render/index.ts`) |
+| `render-buildings` | `src/render/buildings/**`, `tests/render-buildings/**` | `createBuildingsLayer(rc: RenderContext): BuildingsLayer` |
+| `life-fx-audio` | `src/render/life/**`, `src/audio/**`, `tests/life-fx-audio/**` | `createLifeLayer(rc: RenderContext): RenderLayer`, `createAudio(opts: { test: boolean }): AudioPort` |
+| `ui-hud-build` | `src/ui/kit/**`, `src/ui/hud/**`, `src/ui/index.ts`, `src/content/strings/de/hud.ts`, `tests/ui-hud-build/**` | `createUi(root: HTMLElement, deps: UiDeps): UiPort`, `registerHud(ui: UiPort): void` |
+| `ui-screens` | `src/ui/screens/**`, `src/content/strings/de/screens.ts`, `tests/ui-screens/**` | `registerScreens(ui: UiPort): void` |
+| `app-integration` | `src/app/**`, `src/main.ts`, `src/platform/**`, `src/sim/index.ts`, `src/sim/save/**`, `tests/integration/**`, `tests/content/cross.test.ts`, `tests/e2e/**`, `android/**`, `public/**`, `scripts/**`, `.github/**`, `README.md`, `docs/contract-gaps/RESOLVED.md` | the shipped game |
+
+These signatures are the same wherever this document repeats them (sections 7, 13, 14, 15); if two places ever differ, this table wins.
 
 `app-integration` runs after the other eleven and is additionally allowed to touch any file to resolve contract gaps and integration bugs.
 
@@ -176,13 +192,13 @@ Files: `constants.ts`, `ids.ts`, `types.ts`, `grid.ts`, `rng.ts`, `bus.ts`, `sta
 export const TICK_MS = 250;                 // 4 Hz fixed timestep
 export const TICKS_PER_SECOND = 4;
 export const TICKS_PER_MINUTE = 240;        // all content rates are "per minute"; per tick = rate / 240
-export const DAY_TICKS = 2400;              // one game-day = 10 real minutes
+export const DAY_TICKS = 2400;              // one game-day = 10 real minutes; phases are functions of the DAY CLOCK (tick − clockOffset), section 7.4
 export const PHASE_START = { tag: 0, daemmerung: 1320, nacht: 1440, morgengrauen: 2280 } as const;
-export const NEW_GAME_TICK = 2280;          // a new game starts at dawn after the prologue night
 export const MAP_W = 128, MAP_H = 128, CHUNK = 16;   // 8 x 8 chunks
 export const SAVE_VERSION = 1;
 export const OFFLINE_FULL_SIM_MAX_MS = 5 * 60_000;   // shorter absences are simulated tick by tick
 export const OFFLINE_TIMER_CAP_TICKS = 16 * 60 * TICKS_PER_MINUTE;
+export const OFFLINE_ELAPSED_MAX_MS = 7 * 24 * 3_600_000;   // the host clamps wall-clock gaps to 0..this (clock changes, negative gaps)
 export const EPS = 1e-6;
 ```
 
@@ -203,7 +219,7 @@ export type BuildCategory = 'licht' | 'energie' | 'versorgung' | 'wohnen' | 'pro
 
 export type BuildingId =
   // licht
-  | 'leuchtfeuer' | 'altfeuer' | 'lichtquell' | 'lichtmast' | 'lichtrelais' | 'lichtbogenturm' | 'mooslicht' | 'zehrlampe'
+  | 'leuchtfeuer' | 'altfeuer' | 'lichtquell' | 'schlafstatt' | 'lichtmast' | 'lichtrelais' | 'lichtbogenturm' | 'zehrlampe'
   // energie
   | 'solarsegel' | 'brennkammer' | 'speicherbank' | 'windfaenger' | 'gezeitenturbine' | 'geothermiesonde' | 'lichtkernreaktor' | 'kranzempfaenger'
   // versorgung
@@ -249,7 +265,11 @@ export type AuraKind = 'gruen' | 'kultur' | 'rauch';
 export type DepositKind = 'schrotthalde' | 'waermeschacht' | 'alte_zisterne' | 'fruchthof';
 export type FeatureId =
   | 'expeditions' | 'research' | 'specialists' | 'funken' | 'nightModes' | 'forecast' | 'trade' | 'edicts' | 'flood'
-  | 'pressureOverlay' | 'sealing' | 'accentColors' | 'praegung' | 'autonomy' | 'rings' | 'wunder' | 'legacy' | 'photo' | 'stars';
+  | 'pressureOverlay' | 'sealing' | 'bedding' | 'stimmung' | 'weather' | 'nightTalks' | 'gradients' | 'accentColors' | 'praegung'
+  | 'preserve' | 'bulkTools' | 'rings' | 'wunder' | 'legacy' | 'photo' | 'stars';
+export type WeatherId = 'klar' | 'wechselhaft' | 'sturm';
+export type PoolKind = 'lichtsucher' | 'gefundene' | 'heimkehrer' | 'stille' | 'glutleute';
+export type ExpPolicy = 'selbst' | 'vorsichtig' | 'ausgewogen' | 'riskant';
 
 // Open-ended id spaces are validated by content tests, not by the type system:
 export type ResearchId = string;     // 'li1'..'li8', 'en1'..'en9', 'le1'..'le12', 'ha1'..'ha11', 'ex1'..'ex6', 'er1'..'er7', 'vf_<line>'
@@ -257,10 +277,39 @@ export type EdictId = string;        // 'lange_schichten', ...
 export type PraegungId = string;     // '<district>_<name>'
 export type NodeId = string;         // 'n1_apotheke', ... ; procedural: 'r<ring>_<index>'
 export type EventId = string;        // 'ev01', ... ; procedural templates: 'pt_<name>'
-export type EchoId = string;         // 'A1'..'F5', 'P-I1'.. ; see GAME_DESIGN
+export type EchoId = string;         // 'A1'..'F5', 'P-I1'.. ; see GAME_DESIGN. Echo ids are the one exception to the snake_case rule (2.2)
 export type DialogueId = string;
-export type BlueprintId = string;    // 'bp_relais', ...
-export type PoolId = string;         // resident pools: 'pool_k1_gebliebene', ...
+
+// Ids that BOTH content modules (and sim systems) reference are closed unions, so a typo is a compile error:
+export type BlueprintId =
+  | 'bp_relais' | 'bp_lichtbogen' | 'bp_windfang' | 'bp_gezeiten' | 'bp_geothermie' | 'bp_kernzuendung'
+  | 'bp_arzttasche' | 'bp_algenkultur' | 'bp_dachgaerten' | 'bp_glasguss' | 'bp_legierung' | 'bp_optik' | 'bp_kernfertigung'
+  | 'bp_hausboot' | 'bp_labor' | 'bp_zehrlampe' | 'bp_zier_1' | 'bp_zier_2' | 'bp_zier_3' | 'bp_zier_4';
+export const BLUEPRINT_IDS: readonly BlueprintId[];
+export type PoolId =
+  | 'pool_k0_lichtsucher' | 'pool_k1_lichtsucher' | 'pool_k1_gefundene' | 'pool_k2_heimkehrer' | 'pool_k2_gefundene'
+  | 'pool_k3_lichtsucher' | 'pool_k3_gefundene' | 'pool_k4_glutleute' | 'pool_k4_gefundene' | 'pool_k5_stille' | 'pool_k5_gefundene'
+  | 'pool_k6_heimkehrer' | 'pool_k7_heimkehrer' | 'pool_ring' | 'pool_wunder';   // pool_ring / pool_wunder are topped up by `pool` effects with `add`
+export const POOL_IDS: readonly PoolId[];
+/** Flags that more than one module reads or writes. Any other flag id must be private to one content file. Patterns: 'faehrte_<SpecialistId>', 'ui_<UiNoteId>'. */
+export type SharedFlag =
+  | 'kandela_bindung' | 'nachtgespraeche' | 'these_gefunden' | 'und_du' | 'versammlung_offen' | 'dunkelstunde_gehalten'
+  | 'zehr_gebaut' | 'zehrlicht_bekannt' | 'zehr_gekauft' | 'schemen_gesehen' | 'schemen_gegruesst'
+  | 'zettel_gehaengt' | 'zettel_verheizt' | 'hat_post' | 'glut_respekt' | 'fuchs' | 'nocturne' | 'nocturne_klang';
+export const SHARED_FLAGS: readonly SharedFlag[];
+export type UiNoteId = 'camera_moved' | 'overlay_opened' | 'photo_taken' | 'placement_moved';   // onboarding facts the UI reports (command 'ui/note')
+
+// UI ids live in core so that content (tutorial anchors, gate focus) and the UI agree; ui/kit/api.ts re-exports them.
+export type UiScreenId =
+  // owned by ui-hud-build
+  | 'hud' | 'build' | 'inspector' | 'placement' | 'goals' | 'resource' | 'storage' | 'energy' | 'megaproject' | 'district' | 'dialogue' | 'buildqueue'
+  // owned by ui-screens
+  | 'title' | 'newgame' | 'expeditions' | 'team' | 'event' | 'report' | 'research' | 'wachbuch' | 'echo' | 'specialists' | 'stadt' | 'trade'
+  | 'settings' | 'chapter' | 'offline' | 'assembly' | 'ending' | 'legacy' | 'photo' | 'credits';
+export type UiAnchorId = string;     // 'nav.build', 'nav.expeditions', 'hud.res.schrott', 'build.card.<buildingId>', 'placement.confirm', 'hud.goals', 'inspector.upgrade', … (data-anchor attribute)
+export type FocusTarget =
+  | { k: 'screen'; id: UiScreenId } | { k: 'building'; id: BuildingId } | { k: 'megaproject'; id: MegaprojectId }
+  | { k: 'node'; id: NodeId } | { k: 'district'; id: DistrictId } | { k: 'research'; id: ResearchId } | { k: 'cell'; x: number; y: number };
 export type AchievementId = string;
 export type FundstueckId = string;
 export type Tick = number;
@@ -288,7 +337,10 @@ export type Requirement =
   | { k: 'district'; id: DistrictId; state?: 'open' | 'lit' }        // 'lit' = Altfeuer ignited
   | { k: 'node'; id: NodeId }                                        // expedition node cleared
   | { k: 'megaproject'; id: MegaprojectId; stage?: number }          // stage reached (default: completed)
-  | { k: 'landmark'; id?: LandmarkId; count?: number }               // restored landmarks
+  | { k: 'landmark'; id?: LandmarkId; district?: DistrictId; count?: number }   // restored landmarks (optionally only those of a district)
+  | { k: 'lit'; district: DistrictId; min: number }                  // lit share 0..1 of the district's cells
+  | { k: 'specialistAt'; id: SpecialistId; building: BuildingId }    // the specialist currently leads a building of that type
+  | { k: 'chapterMinutes'; min: number }                             // active play minutes spent in the current chapter (Aufholhilfe)
   | { k: 'specialist'; id: SpecialistId; inTeam?: boolean }          // has joined; inTeam only valid inside expedition events
   | { k: 'splitter'; min: number }
   | { k: 'echos'; min: number }
@@ -301,7 +353,7 @@ export type Requirement =
 /** One-time state changes. Applied by kernel `ctx.apply()`. Kinds marked (exp) are handled by sim-narrative inside expeditions only. */
 export type Effect =
   | { k: 'res'; bundle: Bundle }                                     // add (clamped to caps; overflow goes to the Rücklage)
-  | { k: 'flag'; id: string; op: 'set' | 'add'; v: number }
+  | { k: 'flag'; id: string; op: 'set' | 'add'; v: number; max?: number }   // max clamps the result of 'add' (Nachtgespräche: kandela_bindung up to 12)
   | { k: 'unlockBuilding'; id: BuildingId }
   | { k: 'unlockFeature'; id: FeatureId }
   | { k: 'maxLevel'; level: 2 | 3 }
@@ -309,9 +361,10 @@ export type Effect =
   | { k: 'echo'; id: EchoId }
   | { k: 'alltagsEcho' }                                             // procedural everyday echo
   | { k: 'residents'; n: number }                                    // immediate group (housing permitting; rest waits in a pool)
-  | { k: 'pool'; id: PoolId }                                        // opens a Zuzug pool
+  | { k: 'pool'; id: PoolId; add?: number }                          // opens a Zuzug pool; with `add`: adds that many people to it (pool_ring, pool_wunder)
   | { k: 'specialist'; id: SpecialistId }
   | { k: 'splitter'; bindung: number }                               // +1 Splitter, + Kandela-Bindung
+  | { k: 'sightDistrict'; id: DistrictId }                           // state hidden -> sighted (silhouette and name become visible)
   | { k: 'openDistrict'; id: DistrictId }
   | { k: 'igniteAltfeuer'; id: DistrictId }
   | { k: 'beaconLevel'; level: number }                              // Leuchtfeuer level
@@ -321,19 +374,22 @@ export type Effect =
   | { k: 'dialogue'; id: DialogueId }                                // push to inbox
   | { k: 'chronik'; key: string }                                    // append a Chronik line (string key)
   | { k: 'placeFixed'; building: BuildingId; site: string }          // activate a fixed-site building (e.g. bahnstation)
+  | { k: 'clock'; hold?: boolean; jumpTo?: DayPhase }                // kernel: hold/release the day clock (prologue), jump to the start of a phase
+  | { k: 'wunderteil'; n: number }                                   // +n Wunderteile (sim-city)
   | { k: 'status'; who: 'leader' | 'random' | 'all'; status: MemberStatus; minutes: number }   // (exp)
-  | { k: 'delay'; pct: number }                                      // (exp) +pct % remaining duration
+  | { k: 'rast'; pct: number }                                       // (exp) after the claim, leader and team slot rest for pct % of the trip duration; never changes travel time
   | { k: 'licht'; n: number }                                        // (exp) Lampenlicht pool delta
   | { k: 'proviant'; n: number }                                     // (exp) Proviant pool delta
   | { k: 'lootMul'; pct: number }                                    // (exp) bulk loot of this trip ×(1+pct/100)
   | { k: 'skill'; id: SkillId; n: number };                          // (exp) temporary skill bonus for this trip
 export type MemberStatus = 'erschoepft' | 'verletzt' | 'verdaemmert';
-export type CodexCategory = 'fundstuecke' | 'sternbilder' | 'nachtleben' | 'orte' | 'lichtfarben' | 'braeuche';
+export type CodexCategory = 'fundstuecke' | 'sternbilder' | 'nachtleben' | 'orte' | 'lichtfarben' | 'braeuche' | 'andenken';
+// A `res` effect in content must never contain `funken` (content test): Funken are only ever added by sim-economy from its gain table (12.3).
 ```
 
 ### 4.4 Grid helpers (`grid.ts`, ✔ foundation)
 
-World convention used by **all** modules: cell `(x, y)`, x east, y south, `0 ≤ x,y < 128`. Cell index `i = y * MAP_W + x`. World space: X = x, Z = y, Y up; the centre of cell `(x, y)` is `(x + 0.5, elev, y + 0.5)`; 1 cell = 1 world unit (≈ 10 m). A building's `x, y` is the min corner of its **rotated** footprint; `rot` 1 and 3 swap width and height.
+World convention used by **all** modules: cell `(x, y)`, x east, y south, `0 ≤ x,y < 128`. Cell index `i = y * MAP_W + x`. World space: X = x, Z = y, Y up; the ground is the plane Y = 0 (flat world), so the centre of cell `(x, y)` is `(x + 0.5, 0, y + 0.5)`; 1 cell = 1 world unit (≈ 10 m). A building's `x, y` is the min corner of its **rotated** footprint; `rot` 1 and 3 swap width and height.
 
 ```ts
 export function idx(x: number, y: number): number;
@@ -344,9 +400,11 @@ export function centerCell(r: CellRect): Cell;                             // fl
 export function forEachCellInRect(r: CellRect, fn: (x: number, y: number, i: number) => void): void;
 /** Euclidean disc: calls fn for every in-map cell whose centre is within `radius` (+0.5 tolerance) of (cx, cy). d2 = squared distance. */
 export function forEachCellInRadius(cx: number, cy: number, radius: number, fn: (x: number, y: number, i: number, d2: number) => void): void;
-export function phaseAt(tick: Tick): DayPhase;
-export function dayOf(tick: Tick): number;                                 // floor(tick / DAY_TICKS)
-export function tickInDay(tick: Tick): number;
+// These three take a DAY-CLOCK value (state.time.tick − state.time.clockOffset), never the raw tick. Sim code uses ctx.phase / ctx.day / ctx.clock instead.
+export function phaseAt(clock: Tick): DayPhase;
+export function dayOf(clock: Tick): number;                                // floor(clock / DAY_TICKS)
+export function tickInDay(clock: Tick): number;
+export function dayClock(time: { tick: Tick; clockOffset: Tick }): Tick;   // for render/UI/audio, which only have the state
 export function triangleWave(tick: Tick, periodTicks: number): number;     // 0..1..0, pure arithmetic
 export function clamp(v: number, lo: number, hi: number): number;
 export function packBits(a: Uint8Array): string;                           // base64 bitset (for saves)
@@ -403,6 +461,7 @@ export interface CityContent {
   research: ResearchDef[];
   edicts: EdictDef[];
   praegungen: PraegungDef[];
+  verbuende: VerbundDef[];             // landmark purpose combinations (GAME_DESIGN 9.2)
   ranks: RankRewardDef[];              // index = rank
   achievements: AchievementDef[];
   difficulties: Record<DifficultyId, { mods: Modifier[] }>;
@@ -423,6 +482,7 @@ export interface StoryContent {
   legacyPerks: LegacyPerkDef[];
   eide: EidDef[];
   tutorial: TutorialStepDef[];
+  nightTalks: { authored: DialogueId[]; askAt: { bindung: number; splitter: number; dialogue: DialogueId } };   // Nachtgespräche; askAt = »Und was willst du?«
   fundstuecke: FundstueckDef[];
   codex: Record<CodexCategory, string[]>;   // all collectible ids per category
   ambient: { geruechte: { chapter: number; keys: string[] }[]; ruinNotes: number; names: string[] };
@@ -452,7 +512,9 @@ export interface BuildingLevelDef {
   aura?: { kind: AuraKind; strength: number; radius: number }[];
   service?: { kind: 'kantine' | 'klinik' | 'schule'; capacity: number };
   lightPref?: readonly [number, number, number, number];   // efficiency at light level 0..3; default balance.lightEfficiency
-  mods?: Modifier[];                   // global modifiers while the building is active
+  mods?: Modifier[];                   // global modifiers while at least one building of this type is active; counted ONCE per type (highest active level wins)
+  modsEach?: Modifier[];               // global modifiers counted once per ADDITIONAL active building of this type (2nd, 3rd, …), at most `maxStack` times
+  maxStack?: number;                   // default 0 (no stacking). Example funkturm: mods +25 %, modsEach +10 %, maxStack 3 → at most +55 %
   teamSlots?: number;                  // kundschafterposten
   gearTier?: number;
   leuchtkraft?: number;                // decorative score
@@ -468,12 +530,14 @@ export interface BuildingDef {
   depositKind?: DepositKind;
   districts?: DistrictId[];            // allowed districts (default: all)
   forbiddenDistricts?: DistrictId[];
-  unique?: boolean;                    // at most one
-  startUnlocked?: boolean;             // otherwise unlocked by an 'unlockBuilding' effect
+  maxCount?: number;                   // at most this many (schwellenhaus 1, garten_der_namen 1, …); reason 'limit'
+  startUnlocked?: boolean;             // otherwise unlocked by an 'unlockBuilding' effect or by `unlockWhen`
+  unlockWhen?: Requirement;            // kernel checks once per second and unlocks the building when it holds (e.g. archiv: { k: 'echos', min: 1 })
+  restyle?: boolean;                   // default true for placement 'lot' | 'water' | 'coast' | 'deposit': the district's Prägung / Bezirksgewand changes its Baustil
   levels: BuildingLevelDef[];          // 1..3 entries (wunder: 5, leuchtfeuer: 5)
   convertTo?: BuildingId;              // in-place type change (lichtmast -> lichtrelais, notquartier -> wohnmodul); same size
   jobClass: 'versorgung' | 'produktion' | 'dienste' | 'none';    // workforce priority class
-  variants?: number;                   // cosmetic variants selectable by the player (dekor)
+  variants?: number;                   // cosmetic variants selectable by the player (dekor). musterlampe: selectable = min(variants, 1 + stat 'landmarksRestored'); bp_zier_<n> unlocks one more variant of its decoration
   visual: { family: VisualFamily; height: readonly number[] };   // world-unit height per level (picking, shadows)
 }
 export type VisualFamily = 'light' | 'energy' | 'habitat' | 'industry' | 'science' | 'civic' | 'green' | 'transit' | 'harbour' | 'deco' | 'mega';
@@ -488,7 +552,10 @@ export interface DistrictDef {
   phiOverride?: number;                // sohle: permanent 1.25
   windFactor: number;
   floodFactor: number;                 // flood frequency multiplier while this district is open
-  elevation: number;                   // visual base elevation in half-units (-3 sohle .. +2 athenaeum)
+  elevation: number;                   // VISUAL HINT ONLY, in half-units (-3 sohle .. +2 athenaeum): ground tint, fog depth and the kind of border mesh. The map itself is flat
+  minBuildable: number;                // share of cells that must be buildable once all removable ruins are gone (0.45; lichthof 0.25)
+  ruinsProtected?: boolean;            // lichthof: ordinary ruins can only be preserved, never salvaged
+  weather?: { kinds: { id: WeatherId; weight: number; solar: number; wind: number; pressure: number }[] };   // anker: per game-day, applies to generators and pressure in this district
   waterRows?: number;                  // glashafen: rows of water at the southern edge of the rect
   mods: Modifier[];                    // district rule twist as modifiers (scope district)
   megaproject: MegaprojectId;
@@ -501,20 +568,21 @@ export interface DistrictDef {
 export interface LandmarkDef {
   id: LandmarkId; district: DistrictId; size: readonly [number, number]; height: number;
   stages: readonly [StageDef, StageDef, StageDef];                // restoration stages
-  purposes: { a: PurposeDef; b: PurposeDef };
-  protected: boolean;                  // protected landmarks cannot be salvaged
-  salvage: Bundle;                     // yield when salvaged instead
+  purposes: { a: PurposeDef; b: PurposeDef };   // landmarks are never salvaged; the decision is the purpose (render shows a different final stage per purpose)
   leuchtkraft: number;
 }
 export interface StageDef { cost: Bundle; seconds: number }
 export interface PurposeDef { mods: Modifier[]; aura?: { kind: AuraKind; strength: number; radius: number }; effects?: Effect[] }
+export interface VerbundDef { id: string; parts: { landmark: LandmarkId; purpose: 'a' | 'b' }[]; mods: Modifier[] }   // active while every part is restored with that purpose
 
 export interface MegaprojectDef {
   id: MegaprojectId; kind: 'chapter' | 'wunder';
   district: DistrictId; chapter: number;
   size: readonly [number, number]; height: number;                // site footprint (worldgen reserves it)
   requires?: Requirement;              // when deliveries may start
-  stages: { cost: Bundle; requires?: Requirement; effects: Effect[]; mods?: Modifier[] }[];   // mods accumulate per completed stage
+  stages: { cost: Bundle; requires?: Requirement; focus?: FocusTarget; effects: Effect[]; mods?: Modifier[] }[];
+  // mods accumulate per completed stage. `requires` is the stage's *Tat* (deed): the stage completes when the delivery is complete AND the deed holds,
+  // in either order; label key 'mega.<id>.deed.<n>'. No stage of any megaproject costs datenkerne (content test).
 }
 
 export interface ResearchDef {
@@ -524,17 +592,22 @@ export interface ResearchDef {
   requires?: ResearchId[];
   blueprint?: BlueprintId;             // hidden ("???") until found
   gate?: Requirement;                  // e.g. { k: 'splitter', min: n } for the erinnerung branch
+  story?: boolean;                     // Pflichtknoten: needed by a chapter gate or megaproject stage; its datenkerne are reserved (12.3)
   effects: Effect[]; mods: Modifier[];
   pos: readonly [number, number];      // layout on the research screen (column = tier, row within branch)
   repeatable?: { costMul: number; dkEvery: number };              // Verfeinerungen: cost × costMul^n
 }
 
 export interface EdictDef { id: EdictId; kind: 'erlass' | 'brauch'; requires?: Requirement; mods: Modifier[] }
-export interface PraegungDef { id: PraegungId; district: DistrictId; mods: Modifier[]; style: number }   // style = palette row index for render
+export interface PraegungDef { id: PraegungId; district: DistrictId; mods: Modifier[]; style: 1 | 2 | 3 }   // style = Baustil index used by render-buildings for all `restyle` buildings of the district (0 = no Prägung, 4 = Bezirksgewand of the Wunder)
 export interface RankRewardDef { effects: Effect[]; mods?: Modifier[] }
 export interface AchievementDef { id: AchievementId; group: 'baumeister' | 'lichtwart' | 'entdecker' | 'chronist' | 'gemeinschaft'; req: Requirement; reward?: Effect[] }
 export interface AccentDef { id: string; color: number }
-export interface RuinArchetypeDef { id: string; sizes: readonly (readonly [number, number])[]; height: readonly [number, number]; salvage: Bundle; seconds: number }
+export interface RuinArchetypeDef { id: string; sizes: readonly (readonly [number, number])[]; height: readonly [number, number]; salvage: Bundle; seconds: number; preserveAura: 'kultur' | 'gruen' }
+
+export type FunkenGainId =
+  | 'reveal10' | 'rubble2' | 'buildingHeld' | 'upgradeHeld' | 'ruin' | 'landmarkStage' | 'event' | 'expeditionBase' | 'expeditionPerTier'
+  | 'research' | 'echo' | 'saumlicht' | 'milestone' | 'heldNight';   // values in GAME_DESIGN 4.4
 
 export interface BalanceDef {
   lightEfficiency: readonly [number, number, number, number];     // by light level: 0, 0.7, 1.0, 1.15
@@ -556,22 +629,41 @@ export interface BalanceDef {
   levelGates: { level2: ResearchId; level3: ResearchId };
   refund: { fullSeconds: number; partial: number };                // 60 s, 0.75
   crewsBase: number;                   // 2
-  funken: { cap: number; gains: Record<string, number>; nightMul: number; rushSecondsPerFunke: number; schub: { cost: number; seconds: number; mul: number; max: number }; eilmarsch: { cost: number; pct: number }; lichtpuls: { cost: number; seconds: number } };
-  trade: { ratio: number; volumeShare: number; offerRatio: number; offers: number };
+  buildQueueMax: number;               // 12 (Bauliste)
+  helperSecondsPerRubble: number;      // 20
+  preserve: { costShare: number; seconds: readonly [number, number]; lkPerCell: number; auraRadius: number; einzug: { costMul: number; timeMul: number } };   // 0.4 of the salvage value in bauteile; 90..240 s; 8; 2; 0.7 / 0.5
+  funken: {
+    cap: number; nightMul: number; holdSeconds: number;             // 40, 1.25, 60
+    gains: Record<FunkenGainId, number>;                             // the ONLY source of Funken (12.3)
+    rushSecondsPerFunke: number;                                     // 10
+    schub: { base: number; perBuilding: number; maxCost: number; seconds: number; mul: number; max: number };   // 6 + 1 per building, max 20; 180 s; ×2; 2 at once
+    eilmarsch: { cost: number; pct: number }; zweiterBlick: number;  // 10; 6
+    geistesblitz: { cost: number; minutes: number; minPerChapter: number };   // 8, 3, 10
+    lichtpuls: { cost: number; seconds: number; radius: number; pressureMul: number; saum: readonly [number, number] };   // 15, 45, +1, 0.75, 1..2 Saumlichter
+  };
+  trade: { ratio: number; minRatio: number; volumeShare: number; offerRatio: number; minOfferRatio: number; offers: number };   // minRatio 1.25, minOfferRatio 1.1 are hard floors
   offline: { rate: number; hours: number; minBatteryShare: number };   // 0.0625, 8, 0.4
-  rank: { lkPerRankSq: number; lk: Record<string, number> };       // LK >= 28 × r²
+  rank: { lkPerRankSq: number; flatFrom: number; flatStep: number; max: number; lk: Record<string, number> };   // LK >= 28 × r² up to rank 30, then +1 500 per rank up to 50
+  research: { queue: number; echoWissen: readonly number[]; alltagShare: number; notesShare: number; ruinSalvage: number; ruinPreserve: number; landmarkStage: number };
+  // queue 5; echoWissen by chapter 0..7 = 15,15,40,90,160,250,350,450; 0.2; 0.18 of bulk-loot SE; 3 / 6 / 12 × district chapter
+  wunder: { partShare: number; partMaxShare: number; partChance: number };   // 0.05, 0.3, 0.25
+  heimkehrer: { ringBase: number; ringStep: number; ringMax: number };       // 60, 10, 150
+  kerze: { lightDraw: number; saumMul: number; alltagChance: number; zuversicht: number };   // Kerzenhöhe: -0.25, 2, 0.6, +2
+  catchUpFactor: number;               // 1.5 × chapterTargetMinutes -> Aufholhilfe is offered
   expedition: {
     checkBase: { leicht: number; mittel: number; schwer: number };   // 70, 50, 30
     perSkill: number; perLeaderLevel: number; perGear: number; perExtraCrew: number; maxExtraCrew: number;
     supply: Record<'knapp' | 'normal' | 'reichlich', { cost: number; check: number; licht: number; proviant: number }>;
     tierPenalty: number; pechschutz: number; clamp: readonly [number, number];
+    scouts: number; crewShareMax: number; recallRefund: number;     // 2 fixed scouts per team; extra crew ≤ 20 % of the workforce over all teams (min 1); 0.5
+    notesSe: number;                                                 // 4 SE per Wissen for Expeditionsnotizen
     supplyPerMemberMin: { nahrung: number; wasser: number }; supplyMinutesCap: number; lichtCostSchrott: number;
-    failDelayPct: number; streifzugLoot: number; tierLoot: readonly number[];
+    failRastPct: number; streifzugLoot: number; tierLoot: readonly number[];
     xp: { base: number; perTier: number; perCheck: number; leadPerMin: number; curve: readonly [number, number] };
     injuryMinPerTier: number; ring: { lootMul: number; durMul: number; supplyMul: number; nodes: number };
   };
-  quelle: { sealDays: number; radius: readonly [number, number] };
-  saumlicht: { perPhase: readonly [number, number]; echoChance: number };
+  quelle: { sealDays: number; bedDays: number; decay: number; radius: readonly [number, number]; guardRadius: number; reward: Effect[]; bedReward: Effect[]; schlafstattZ: number; schlafstattZMax: number };   // 1, 1, 0.25, [3,5], 5
+  saumlicht: { perPhase: readonly [number, number]; echoChance: number; cap: number; treibgutCap: number; autoShare: number };   // pickups never expire; cap 6 each; Laternenlauf auto-collects at 0.5
   softlock: { schrottBelow: number; schrottPerMin: number };
   baseMods: Modifier[];                // always-on rules expressed as modifiers (e.g. kondensator +25 % at night, ×2 during a flood)
   depositBonus: Record<DepositKind, { buildings: BuildingId[]; mul: number }>;   // adjacency to a deposit: schrotthalde uses the deposit's richness instead of `mul`
@@ -590,9 +682,7 @@ export interface ChapterDef {
   gates: { id: string; req: Requirement; focus?: FocusTarget }[];   // all true => chapter complete; label key 'chapter.<n>.gate.<id>'
   onStart: Effect[]; onComplete: Effect[];
 }
-export type FocusTarget =
-  | { k: 'screen'; id: UiScreenId } | { k: 'building'; id: BuildingId } | { k: 'megaproject'; id: MegaprojectId }
-  | { k: 'node'; id: NodeId } | { k: 'district'; id: DistrictId } | { k: 'research'; id: ResearchId };
+// FocusTarget, UiScreenId, UiAnchorId: core/ids.ts (section 4.2)
 
 export type SpeakerId = 'ki' | 'erzaehler' | SpecialistId | 'bewohner' | 'elin';
 export interface DialogueDef {
@@ -611,7 +701,7 @@ export interface EchoDef {
   chapter: number; carrier: 'lichtecho' | 'schrift' | 'aufzeichnung' | 'splitter';
   wissen: number;                      // lump of Wissen on first read
   specialist?: SpecialistId;           // personal echos
-  citySite?: DistrictId;               // if set: placed as a pickup on the city map of that district by worldgen
+  citySite?: DistrictId | 'start';     // if set: placed as a pickup in a ruin of that district by worldgen; 'start' = in the ruin the first Lichtmast of the prologue reveals (B3)
 }                                      // text keys 'echo.<id>.title' | '.place' | '.body'
 
 export interface SpecialistDef {
@@ -633,12 +723,13 @@ export interface ExpeditionNodeDef {
   pos: readonly [number, number];      // 0..1000 map coordinates for the expedition screen
   links: NodeId[];                     // a node is 'available' when any linked node is cleared (or it has no links) and `requires` holds
   requires?: Requirement;
-  critical: boolean;                   // on the story path
+  critical: boolean;                   // on the main path (marked * in GAME_DESIGN 12.5). Content tests: durationMin ≤ the tier cap, no blueprint/specialist/Splitter/gate on a non-critical node
   durationMin: number;                 // round trip, real minutes
-  crew: readonly [number, number];     // min, max crew (without leader)
-  events: EventId[];                   // 1..3, resolved in order on arrival
+  crew: readonly [number, number];     // min, max EXTRA crew from the workforce (the two fixed scouts and the leader are not counted); usually [0, 4]
+  free?: boolean;                      // no supplies charged (n1_apotheke in the prologue)
+  events: EventId[];                   // 1..3, decided in order (by radio after arrival or at the debrief, 12.4)
   loot: Bundle;                        // first-clear bulk loot at reward factor 1.0
-  rewards: Effect[];                   // guaranteed first-clear rewards (never lost on failure)
+  rewards: Effect[];                   // guaranteed first-clear rewards: ALWAYS granted on claim, whatever was chosen or rolled
   streifzug?: { durationMin: number };                             // repeatable foray after clearing
   proc?: { nameSeed: number };         // procedural nodes carry their generated name seed
 }
@@ -649,7 +740,10 @@ export interface ExpeditionEventDef {
   kind: 'authored' | 'template';       // templates are used by the ring generator
   illustration: IllustrationId;
   tags?: string[];                     // for template cooldowns
-  options: EventOptionDef[];           // 2..4
+  manual?: boolean;                    // personal event: never auto-resolved by a policy, always waits for the player (radio or debrief)
+  needsDaemmer?: boolean;              // not used once an ending removed the Dämmer
+  auto?: Record<'vorsichtig' | 'ausgewogen' | 'riskant', string>;   // option id each policy picks; required unless `manual` (content test); falls back to the free option if unaffordable
+  options: EventOptionDef[];           // 2..4; at least one option has no cost, no check and no requirement (content test)
 }
 export interface EventOptionDef {
   id: string;                          // 'a' | 'b' | 'c' | 'd'
@@ -658,32 +752,62 @@ export interface EventOptionDef {
   cost?: { licht?: number; proviant?: number };                    // option disabled if the pool is too small
   check?: { skill: SkillId; difficulty: Difficulty };
   ok: Effect[];                        // applied on success or when there is no check
-  fail?: Effect[];                     // applied on failed check (default: delay failDelayPct)
+  fail?: Effect[];                     // applied on failed check (default: rast failRastPct)
   rolled?: { weight: number; effects: Effect[]; key: string }[];   // alternative to ok: weighted outcome (text key suffix `key`)
   then?: EventId;                      // follow-up event (e.g. "who looks first?")
 }
 // text keys: 'ev.<id>.title' | '.intro' | '.<opt>.label' | '.<opt>.ok' | '.<opt>.fail' | '.<opt>.<rolledKey>'
+// Ending-specific wording: if the key '<key>@<endingId>' exists it replaces '<key>' after that ending (templates only; content test: every template has '@morgen' and '@abend' intros)
 export type IllustrationId = 'strasse' | 'innenraum' | 'hafen' | 'tiefe' | 'garten' | 'halle' | 'himmel' | 'schemen' | 'begegnung' | 'maschine';
 
 export interface ProcTables {
   ortstypen: { key: string; sectors: (DistrictId | 'umland')[]; artikel: 'der' | 'die' | 'das' }[];
   adjektive: string[]; zustaende: string[]; begegnungen: string[]; komplikationen: string[];   // string keys under 'proc.*'
-  templates: EventId[];                // ids of ExpeditionEventDef with kind 'template'
+  templates: EventId[];                // ids of ExpeditionEventDef with kind 'template' usable while the Dämmer exists
+  templatesByEnding: Partial<Record<EndingId, EventId[]>>;   // additional templates after an ending (abend: pt_altdunkel, pt_nachleuchten; morgen: pt_fensterbitte, pt_bleibende)
+  ringEvents: Partial<Record<MegaprojectId, EventId[]>>;       // event family unlocked by stage 4 of a Wunder
+  fensterbitten: { key: string; want: { building?: BuildingId; aura?: AuraKind; accent?: number } }[];   // Morgen ending: placement wishes (12.1)
   alltag: { rollen: number; momente: number; details: number; gesten: number };               // counts; keys 'alltag.rolle.<i>' ...
   wunderOrte: EventId[];               // rare authored one-off sites
 }
 
-export interface PoolDef { id: PoolId; size: number; kind: 'lichtsucher' | 'gefundene' | 'heimkehrer' | 'stille' | 'glutleute' }
+export interface PoolDef { id: PoolId; size: number; kind: PoolKind; needs?: { building: BuildingId; stimmung?: 'kerze' } }   // needs: people of this pool only move into free capacity of that building type (pool_k5_stille: wabensegment in a district on Kerzenhöhe)
 export interface EndingDef {
   id: EndingId; requires?: Requirement;
   effects: Effect[];                   // applied when chosen
-  epilogue: { mods: Modifier[]; daemmer: boolean; night: boolean; sky: 'gold' | 'stars' | 'normal'; kiVoice: boolean };
+  epilogue: {
+    mods: Modifier[]; sky: 'gold' | 'stars' | 'normal'; kiVoice: boolean;
+    daemmer: boolean;                  // false: no fog, no Quellen, no Schemen; `needsDaemmer` events are excluded
+    darkPressure?: number;             // abend: P_d is this constant (0.75) instead of the pressure formula; unlit cells stay unexplored and unbuildable in every ending
+    night: 'cycle' | 'window';         // window (morgen): no natural night; one player-scheduled Dunkelstunde of `windowSeconds` per game-day counts as 'nacht'
+    windowSeconds?: number;            // 90
+    saum: 'saumlicht' | 'flocke' | 'bitte';        // which pickup kind spawns at the Saum (zwielicht/waechter · abend · morgen)
+    flood: 'flut' | 'sternennacht' | 'none';       // sternennacht: same schedule, no pressure, bonus modifiers with phase 'flood'
+  };
 }
 export interface LegacyPerkDef { id: string; cost: number; mods: Modifier[]; effects: Effect[] }
 export interface EidDef { id: string; pointsMul: number; mods: Modifier[] }
-export interface TutorialStepDef { id: string; anchor?: UiAnchorId; cell?: 'leuchtfeuer' | 'nearestRubble' | 'nearestRuin'; completeWhen: Requirement; effects?: Effect[] }   // text 'tut.<id>'
+export interface TutorialStepDef { id: string; anchor?: UiAnchorId; cell?: 'leuchtfeuer' | 'nearestRubble' | 'nearestRuin' | 'startEcho' | 'schrotthalde'; completeWhen: Requirement; effects?: Effect[] }   // text 'tut.<id>'; UI-only steps complete on flags 'ui_<UiNoteId>'
 export interface FundstueckDef { id: FundstueckId; decor: boolean }   // placeable on a fundsockel if decor
 ```
+
+### 5.2a Cross-content contract (who must emit what)
+
+The two content modules never import each other; `tests/content/cross.test.ts` (app-integration) checks the joins below against the assembled `ContentDB`.
+
+| Thing | Defined by | Unlocked / referenced by | Rule checked |
+|---|---|---|---|
+| Blueprints (`BlueprintId`) | content-city names them in `ResearchDef.blueprint` | content-story grants each exactly once in the `rewards` of a **critical** node (table in GAME_DESIGN 12.5); `bp_dachgaerten` and `bp_zier_*` are the only ones allowed off the main path | every `ResearchDef.blueprint` is granted by a node whose chapter ≤ the research tier |
+| Buildings unlocked by research | content-city (`ResearchDef.effects`) | — | every `BuildingId` is `startUnlocked`, has `unlockWhen`, is `placement: 'fixed'`, or is unlocked by exactly one research/megaproject/rank/blueprint effect |
+| Buildings unlocked by story | content-story emits `unlockBuilding` for `hausboot` (with `bp_hausboot`), `labor` (`bp_labor`), `zehrlampe` (`bp_zehrlampe`), `schwellenhaus` (chapter 7 start), `garten_der_namen` (chapter 1 complete), `fundsockel` (first Fundstück) | content-city marks these as not `startUnlocked` and gives them no research unlock | as above |
+| Features (`FeatureId`) | content-story unlocks in `ChapterDef.onStart` / tutorial steps: `expeditions`, `forecast` (prologue), `research`, `specialists`, `funken`, `preserve`, `bulkTools` (K1), `trade`, `edicts`, `flood` (K2), `praegung`, `stars` (K3 megaproject effect in content-city), `stimmung`, `bedding`, `nightTalks` (K5), `weather` (K7), `rings`, `wunder`, `legacy` (ending) | content-city unlocks through research: `nightModes` (`li1`), `pressureOverlay`, `sealing` (`li3`), `gradients` (`li4`), `rings` (`ex6`) | every `FeatureId` is unlocked somewhere, none twice in the same chapter |
+| Resident pools (`PoolId`) | content-story (`pools`) | content-city megaproject and Wunder stages use `{ k: 'pool', id }` | every pool id is opened by some effect |
+| Megaproject deeds | content-city (`stages[].requires`) | reference nodes, research, counters and flags | every referenced `NodeId` exists and is critical; every flag is a `SharedFlag` |
+| Chapter gates | content-story (`ChapterDef.gates`) | reference megaprojects, residents, nodes | every chapter's gates are satisfiable with content of that chapter; datenkerne needed by `story` research up to chapter *n* ≤ datenkerne on critical nodes up to chapter *n* |
+| Research Wissen budget | content-city | `balance.chapterTargetMinutes` | `story` nodes of a tier cost ≤ 35 % and the whole tier ≤ 95 % of the Wissen the reference model earns in that chapter (GAME_DESIGN 14) |
+| Expedition time budget | content-story | `balance.chapterTargetMinutes` | Σ `durationMin` of a chapter's critical nodes ≤ 60 % of that chapter's target minutes; each ≤ the tier cap (8/15/20/22/23/30/30 min) |
+| Shared flags | `SharedFlag` in core | both | no content file sets or reads a flag outside `SHARED_FLAGS`, `faehrte_*`, `ui_*` unless the same file does both |
+| Story constants | GAME_DESIGN Anhang C.4 | content-story strings | a list of regexes over `strings/de/story.ts` rejects contradicting numbers (e.g. "87 %", "13 %" next to "Last") |
 
 ### 5.3 Modifiers (`src/core/stats.ts`)
 
@@ -691,7 +815,10 @@ All percentage-style bonuses in the game are modifiers. There is exactly one agg
 
 ```
 value = (base + Σ add) × Π (1 + mul)        // only modifiers whose scope matches are included
+value = min(value, every matching 'min' modifier);  value = max(value, every matching 'max' modifier)
 ```
+
+`min` / `max` are for "the best single source counts" rules, which must not stack: every Tauschposten level and trade landmark contributes `{ stat: 'tradeRatio', op: 'min', value: <its ratio> }`, so the best ratio wins; sim-economy then applies the hard floor `max(balance.trade.minRatio, …)`.
 
 ```ts
 export type StatId =
@@ -701,14 +828,14 @@ export type StatId =
   // economy
   | 'output' | 'workersNeeded' | 'storageCap' | 'consumption' | 'housingCapacity' | 'comfort' | 'zuversicht' | 'zuzugRate'
   | 'wissenOutput' | 'echoWissen' | 'serviceCoverage' | 'auraStrength' | 'greeneryGrowth' | 'tradeRatio' | 'tradeVolume' | 'tradeOffers'
-  | 'funkenGain' | 'funkenCap' | 'edictSlots' | 'researchQueue' | 'offlineHours' | 'leuchtkraft'
+  | 'funkenGain' | 'funkenCap' | 'edictSlots' | 'researchQueue' | 'offlineHours' | 'leuchtkraft' | 'saumRate' | 'alltagChance' | 'forecastDays' | 'preserveCost'
   // construction
   | 'buildTime' | 'buildCost' | 'upgradeCost' | 'demolishRefund' | 'crews' | 'salvageYield'
   // expeditions
-  | 'expTravelTime' | 'expLoot' | 'expCheck' | 'expSupplyCost' | 'teamSlots' | 'specialistXp' | 'injuryTime';
+  | 'expTravelTime' | 'expLoot' | 'expCheck' | 'expSupplyCost' | 'expLicht' | 'expRast' | 'teamSlots' | 'specialistXp' | 'injuryTime';
 
 export interface Modifier {
-  stat: StatId; op: 'add' | 'mul'; value: number;                  // mul 0.2 = +20 %, -0.15 = -15 %
+  stat: StatId; op: 'add' | 'mul' | 'min' | 'max'; value: number;  // mul 0.2 = +20 %, -0.15 = -15 %
   // optional scope; a modifier applies when every given field matches the query scope
   district?: DistrictId; building?: BuildingId; category?: BuildCategory; resource?: ResourceId;
   aura?: AuraKind; phase?: DayPhase | 'flood'; instance?: number;  // instance = BuildingInst.id
@@ -718,51 +845,75 @@ export interface StatScope { district?: DistrictId; building?: BuildingId; categ
 
 `phase` is matched against the current day phase (or an active Dämmerflut) by the kernel. Base values by convention: multiplicative stats are queried with their real base (`ctx.stat('output', 6, scope)`); pure bonus stats with base 0 or 1 as documented by the caller.
 
-Who contributes modifiers (`collectModifiers`): **sim-city** — restored landmark purposes, completed megaproject stages, Prägungen, district rule twists of open districts; **sim-economy** — finished research, active edicts, difficulty, rank rewards, buildings' `mods`, active Schub boosts; **sim-narrative** — specialist leads/passives, legacy perks, Eide, epilogue, story flags; **sim-light** — none.
+Who contributes modifiers (`collectModifiers`): **sim-city** — restored landmark purposes, active Verbünde, completed megaproject stages, Prägungen, district rule twists of open districts; **sim-economy** — finished research, active edicts, difficulty, rank rewards, buildings' `mods`, active Schub boosts; **sim-narrative** — specialist leads/passives, legacy perks, Eide, epilogue, story flags; **sim-light** — an active Lichtpuls (`lightRadius` add and `pressure` mul, scope district), Lichtstimmung »Kerzenhöhe« (`lightDraw`, `saumRate`, `alltagChance`, `zuversicht`, scope district), today's weather (`solarOutput`, `energyOutput` for wind, `pressure`, scope district).
+
+After **every** rebuild of the modifier index the kernel emits `mods/changed`. Every system treats that event as "all my derived data that depends on `ctx.stat()` is stale" (light: field and network; economy: caps, workforce, efficiency; city: crews). The radius rule is binding for sim-light and for `q.light.preview`: `r_k = spec.k > 0 ? spec.k + stat('lightRadius', 0, { district, building, instance }) : 0` for `k` in `core`, `bright`, `dim` (a radius of 0 stays 0).
 
 ---
 
 ## 6. Game state (`src/core/state.ts`, `src/core/derived.ts`)
 
-`GameState` is plain JSON (what is saved). `Derived` is rebuilt on load and never saved. Each slice has exactly one writing system; everyone may read everything.
+`GameState` is plain JSON (what is saved). `Derived` is rebuilt on load and never saved. Each slice has exactly one writing system; everyone may read everything. Wall-clock times never appear in `GameState` except `meta.createdAtMs` (a constant after creation); "when was this saved / hidden" belongs to the save envelope (section 17), which only the host touches.
 
 ```ts
 export interface GameState {
   v: number; seed: number;
   rng: Record<RngStream, RngState>;                                 // kernel
-  time: { tick: Tick; paused: boolean };                            // kernel
+  time: {                                                           // kernel
+    tick: Tick;                                                     // monotonic; every absolute timer in the state is compared against this
+    clockOffset: Tick;                                              // day clock = tick − clockOffset (section 7.4); grows while `hold` and by offline jumps
+    hold: boolean;                                                  // prologue: the day clock stands still until the tutorial releases it
+    nightWindow: { start: Tick; length: Tick } | null;              // Morgen ending: day-clock window that counts as 'nacht' (sim-light sets it through ctx.setNightWindow)
+    paused: boolean;
+  };
   settings: { name: string; title: 'lichtwart' | 'lichtwartin'; difficulty: DifficultyId };   // kernel (commands game/*)
-  res: Record<ResourceId, number>;                                  // kernel helpers only (ctx.res.*)
+  res: Record<ResourceId, number>;                                  // kernel helpers only (ctx.res.*, ctx.spendFunken)
   unlocks: { buildings: BuildingId[]; features: FeatureId[]; maxLevel: 1 | 2 | 3; blueprints: BlueprintId[] };   // kernel (effects)
   stats: Record<string, number>;                                    // kernel (section 7.6)
   flags: Record<string, number>;                                    // kernel (ctx.setFlag)
+  /** Small numeric state a system needs that this contract forgot. Each system writes only its own record; keys are free. Prefer this over a CONTRACT-GAP. */
+  ext: { city: Record<string, number>; light: Record<string, number>; economy: Record<string, number>; narrative: Record<string, number> };
 
   // ---- sim-city
   map: { rubbleCleared: number[] };                                 // cell indices
-  buildings: { nextId: number; list: BuildingInst[] };
+  buildings: { nextId: number; list: BuildingInst[] };              // ids are never reused
+  jobs: Job[];                                                      // Bauliste: paid work waiting for a free crew, in order (≤ balance.buildQueueMax)
   ruins: Record<number, RuinState>;                                 // only non-default entries; key = ruin id from WorldGen
   landmarks: Partial<Record<LandmarkId, LandmarkState>>;
-  megaprojects: { progress: Partial<Record<MegaprojectId, MegaprojectState>>; pinned: MegaprojectId | null };
+  megaprojects: { progress: Partial<Record<MegaprojectId, MegaprojectState>>; pinned: MegaprojectId | null; parts: number };   // parts = unspent Wunderteile
   districts: Record<DistrictId, DistrictState>;
-  pickups: { nextId: number; list: Pickup[] };
+  pickups: { nextId: number; list: Pickup[] };                      // pickups never expire
   style: { accent: number };
 
   // ---- sim-light
   light: {
-    explored: string;                                               // packBits of Derived.light.explored (written in beforeSave)
+    explored: string;                                               // packBits of Derived.light.explored. Written ONLY in beforeSave and read ONLY in rebuild; at runtime Derived.light.explored is the source of truth
     nightMode: NightMode; battery: number;                          // Ld
-    quellen: Record<string, { progress: Tick; sealed: boolean }>;
+    quellen: Record<string, QuelleState>;
+    stimmung: Partial<Record<DistrictId, { mode: 'strahl' | 'kerze'; day: number }>>;   // Lichtstimmung; absent = 'strahl'
+    weather: { day: number; today: WeatherId; next: WeatherId[] };  // next[0] = tomorrow; length = 1 + forecast days
     flood: { nextDay: number; active: boolean; dimmed: boolean };
+    stormDimmed: boolean;                                           // a Rückzug step happened during today's storm
     pulse: { district: DistrictId; until: Tick } | null;
+    dunkelstunde: { until: Tick; day: number } | null;              // voluntary dark (Sternwarte deed, Brauch) and the Morgen window bookkeeping
     nights: number; zehrTicks: number; blass: number[];             // cells turned Blassland by Zehrlampen
   };
 
   // ---- sim-economy
-  pop: { residents: number; pools: Record<PoolId, number>; waiting: number; arrivalAcc: number; zuversicht: number; zTemp: { key: string; delta: number; until: Tick }[] };
-  research: { done: ResearchId[]; refine: Record<ResearchId, number>; queue: ResearchId[]; progress: number };
+  pop: {
+    residents: number; byKind: Record<PoolKind, number>;
+    pools: Partial<Record<PoolId, number>>;                         // people left in each opened pool
+    waiting: number; arrivalAcc: number;
+    zuversicht: number; band: 'rueckzug' | 'normal' | 'aufbruch'; lowSince: Tick | null;
+    shortage: { nahrung: number; wasser: number };                  // smoothed shortage share 0..1
+    zTemp: { key: string; delta: number; until: Tick }[];
+  };
+  research: { done: ResearchId[]; refine: Record<ResearchId, number>; queue: ResearchId[]; progress: number; paid: ResearchId | null };   // paid = queue head whose datenkerne are already paid
   trade: { day: number; volumeUsed: number; offers: TradeOffer[] };
-  edicts: { active: (EdictId | null)[]; changedDay: number };
-  boosts: { building: number; until: Tick }[];
+  edicts: { active: (EdictId | null)[]; changedDay: number[] };     // per slot
+  boosts: { building: BuildingId; district: DistrictId; until: Tick }[];   // Schub: all buildings of one type in one district
+  funken: { paid: Record<number, number>; pending: { id: number; level: number; at: Tick }[]; revealAcc: number; rubbleAcc: number };   // paid: building id -> highest level already rewarded
+  pinned: ResourceId | null;                                        // "Merken": resource shown first in the HUD
   rank: number;
   achievements: Record<AchievementId, Tick>;
   offline: { ruecklage: Bundle };
@@ -773,53 +924,65 @@ export interface GameState {
     nextId: number; active: Expedition[];
     nodes: Record<NodeId, { cleared: boolean; revealed: boolean; forays: number }>;
     ring: number; ringNodes: ExpeditionNodeDef[];                   // generated nodes of the current endless ring
-    policy: 'aus' | 'vorsichtig' | 'ausgewogen' | 'riskant'; recentTags: string[]; pityCounter: number;
+    slotRest: Tick[];                                               // one entry per resting team slot: busy until that tick (Rast)
+    lastPolicy: ExpPolicy; recentTags: string[]; pityCounter: number;
   };
   story: {
-    chapter: number; gatesDone: string[]; splitter: number;
+    chapter: number; chapterStartTick: Tick;                        // meta.playTicks when the chapter began (Requirement 'chapterMinutes')
+    gatesDone: string[]; splitter: number;
     echos: EchoRef[]; unread: number;                               // count of unread echos
     inbox: InboxItem[]; fired: DialogueId[];
-    ending: EndingId | null; assemblyOpen: boolean;
-    tutorial: { step: string | null; done: boolean };
+    ending: EndingId | null; assembly: 'closed' | 'ready' | 'open';  // ready = may be called at the Leuchtfeuer; open = in session
+    nightTalks: { count: number; lastNight: number };
+    tutorial: { step: string | null; done: boolean; replay: boolean };
     chronik: { day: number; key: string; params?: Record<string, string | number> }[];
     constellations: Record<string, string>;                         // player-named
   };
   codex: Record<CodexCategory, string[]>;
   legacy: { run: number; perks: string[]; eide: string[]; points: number; endingsSeen: EndingId[] };
 
-  meta: { createdAtMs: number; savedAtMs: number; playTicks: Tick; build: string };   // kernel / host
+  meta: { createdAtMs: number; playTicks: Tick };                   // kernel. Excluded from hash()
 }
 
 export interface BuildingInst {
   id: number; type: BuildingId; x: number; y: number; rot: Rot;
-  level: number;                                                    // current functional level (1-based); 0 while first construction runs
-  state: 'constructing' | 'upgrading' | 'active' | 'paused';
+  level: number;                                                    // current functional level (1-based); 0 while first construction is queued or running
+  state: 'queued' | 'constructing' | 'upgrading' | 'active' | 'paused';   // queued = paid, waiting for a crew (new construction only)
+  pending?: 'upgrade' | 'convert';                                  // paid upgrade/convert waiting for a crew; the building keeps working at 100 % meanwhile
   timerEnd?: Tick;                                                  // constructing / upgrading
   builtAt: Tick; variant: number; accent?: number;
   site?: string;                                                    // fixed-site id (slots, altfeuer, bahnstation, wunder …)
+  shell?: number;                                                   // ruin id of the preserved ruin this building moved into (Einzug)
+  item?: string;                                                    // fundsockel: FundstueckId or Andenken id on display
 }
-export interface RuinState { s: 'salvaging' | 'gone'; timerEnd?: Tick }
-export interface LandmarkState { stage: 0 | 1 | 2 | 3; working: boolean; timerEnd?: Tick; purpose?: 'a' | 'b'; switched?: boolean; salvaged?: boolean }
-export interface MegaprojectState { stage: number; delivered: Bundle }   // stage = number of completed stages; delivered = towards the current stage
-export interface DistrictState { state: 'hidden' | 'sighted' | 'open'; altfeuer: boolean; praegung: PraegungId | null; accent: number | null }
-export interface Pickup { id: number; kind: 'saumlicht' | 'treibgut' | 'echo' | 'cache'; x: number; y: number; expires?: Tick; echo?: EchoId; loot?: Bundle }
+export type Job = { k: 'building'; id: number } | { k: 'ruin'; ruin: number } | { k: 'landmark'; id: LandmarkId };
+export interface RuinState { s: 'queued' | 'salvaging' | 'preserving' | 'preserved' | 'gone'; op?: 'salvage' | 'preserve'; timerEnd?: Tick; tenant?: number }   // tenant = BuildingInst.id living in the preserved shell
+export interface LandmarkState { stage: 0 | 1 | 2 | 3; working: boolean; queued?: boolean; timerEnd?: Tick; purpose?: 'a' | 'b'; switched?: boolean }
+export interface MegaprojectState { stage: number; delivered: Bundle; partsUsed: number }   // stage = number of completed stages; delivered / partsUsed = towards the current stage
+export interface DistrictState { state: 'hidden' | 'sighted' | 'open'; altfeuer: boolean; praegung: PraegungId | null; praegungDay: number; accent: number | null; accent2: number | null; gewand: boolean }
+export interface Pickup { id: number; kind: 'saumlicht' | 'treibgut' | 'echo' | 'cache' | 'flocke' | 'bitte'; x: number; y: number; echo?: EchoId; loot?: Bundle; want?: number }   // want = index into proc.fensterbitten
+export interface QuelleState { progress: Tick; mode: 'offen' | 'lichtquell' | 'schlafstatt'; target: 'siegeln' | 'betten'; changedDay: number }
 export type NightMode = 'halten' | 'sparen' | 'notlicht';
 export interface TradeOffer { give: Bundle; get: Bundle; taken: boolean }
-export interface SpecialistState { level: number; xp: number; at: { k: 'building'; id: number } | { k: 'expedition'; id: number } | null; status: MemberStatus | null; statusUntil: Tick; faehrte: 0 | 1 | 2 | 3 }
+export interface SpecialistState { level: number; xp: number; at: { k: 'building'; id: number } | { k: 'expedition'; id: number } | null; status: MemberStatus | null; statusUntil: Tick; restUntil: Tick; faehrte: 0 | 1 | 2 | 3 }
 export interface Expedition {
   id: number; node: NodeId; foray: boolean;
-  leader: SpecialistId | null; crew: number; supply: 'knapp' | 'normal' | 'reichlich';
-  phase: 'outbound' | 'event' | 'inbound' | 'returned';
-  phaseEnd: Tick;                                                   // end of outbound / inbound
+  leader: SpecialistId | null; crew: number;                        // crew = EXTRA people taken from the workforce (0..4); the two fixed scouts are not counted
+  supply: 'knapp' | 'normal' | 'reichlich'; policy: ExpPolicy;
+  phase: 'outbound' | 'inbound' | 'returned';                       // there is no waiting phase: the team never stops
+  startTick: Tick; arriveTick: Tick; returnTick: Tick;              // absolute; Eilmarsch and recall rewrite them
   durationTicks: Tick;
-  eventIndex: number; eventId: EventId | null;                      // pending event (phase 'event')
+  events: EventId[];                                                // fixed at launch (node events, or generated for ring nodes), follow-ups are inserted after their parent
+  eventIndex: number;                                               // index of the next undecided event; === events.length when all are decided
   licht: number; proviant: number; fails: number; lootMul: number; skillBonus: Partial<Record<SkillId, number>>;
+  rastPct: number;                                                  // accumulated Rast, applied at claim
   seed: number;                                                     // per-expedition rng seed (reloading never changes outcomes)
-  log: { event: EventId; option: string; success: boolean; key: string }[];
+  rerolled: EventId[];                                              // events on which »Zweiter Blick« was used
+  log: { event: EventId; option: string; success: boolean; key: string; auto: boolean }[];
   haul: Effect[];                                                   // collected so far; granted on 'expedition/claim'
-  rushed: boolean;
+  rushed: boolean; recalled: boolean;
 }
-export type EchoRef = { k: 'echo'; id: EchoId; read: boolean } | { k: 'alltag'; seed: number; read: boolean };
+export type EchoRef = { k: 'echo'; id: EchoId; read: boolean } | { k: 'alltag'; seed: number; read: boolean; faded: boolean };   // faded: found from chapter 5 on (shown with gaps)
 export interface InboxItem { id: number; dialogue: DialogueId; tick: Tick }
 ```
 
@@ -829,7 +992,6 @@ export interface InboxItem { id: number; dialogue: DialogueId; tick: Tick }
 export interface WorldGen {                                         // sim-city: generateWorld(); read by everyone
   terrain: Uint8Array;                 // Terrain per cell
   district: Uint8Array;                // 0 = outside, else DISTRICTS index + 1
-  elevation: Int8Array;                // visual half-units
   rubble: Uint8Array;                  // 1 = rubble at generation time
   ruins: RuinSite[];
   deposits: DepositSite[];
@@ -839,36 +1001,47 @@ export interface WorldGen {                                         // sim-city:
   maglev: Cell[][];                    // polylines of the Schleife viaduct, in cell coordinates
 }
 export const enum Terrain { Void = 0, Lot = 1, Street = 2, Water = 3, Plaza = 4 }
-export interface RuinSite { id: number; archetype: string; rect: CellRect; height: number; district: DistrictId; landmark?: LandmarkId; note: number; variant: number }
+export interface RuinSite { id: number; archetype: string; rect: CellRect; height: number; district: DistrictId; landmark?: LandmarkId; protected: boolean; note: number; variant: number }   // protected: can only be preserved (lichthof)
 export interface DepositSite { id: number; kind: DepositKind; rect: CellRect; richness: number; district: DistrictId }
-export interface FixedSite { id: string; kind: 'leuchtfeuer' | 'unterschlupf' | 'altfeuer' | 'megaproject' | 'bahnstation' | 'wabenslot' | 'wunder' | 'kranzempfaenger'; rect: CellRect; district: DistrictId; ref?: string }
+export interface FixedSite {
+  id: string; kind: 'leuchtfeuer' | 'unterschlupf' | 'altfeuer' | 'megaproject' | 'bahnstation' | 'wabenslot' | 'wunder' | 'kranzempfaenger';
+  rect: CellRect; district: DistrictId; ref?: string;
+  slot?: { col: number; deck: number };                             // wabenslot: 4 columns × 3 decks; two slots are neighbours when they share an edge in this grid
+  unlock?: { megaproject: MegaprojectId; stage: number };           // wabenslot: usable once that stage is complete (4 slots each after stages 4, 5, 6 of mp_wabenkern)
+}
 
 export interface Derived {
   world: WorldGen;                                                  // sim-city (create/rebuild)
   occupancy: Int32Array;               // sim-city: per cell: -1 free, >= 0 BuildingInst.id, -2 - ruinId for ruins, OCC_BLOCKED (-1_000_000) for rubble/deposits/reserved sites
   buildingIndex: Map<number, BuildingInst>;                         // sim-city
+  city: { crews: { total: number; busy: number }; flows: Bundle; verbuende: string[] };   // sim-city; flows = per-minute drain of the pinned megaproject (economy adds it to rates.cons for display)
   light: {                                                          // sim-light
     sum: Int8Array; level: Uint8Array;                              // level 0 Dämmer, 1 Zwielicht, 2 Hell, 3 Strahlend
-    explored: Uint8Array;                                           // 1 = revealed at least once
+    explored: Uint8Array;                                           // 1 = revealed at least once. Source of truth at runtime (state.light.explored is only its saved form)
     source: Map<number, { mode: SourceMode; depth: number; draw: number; spec: LightSpec }>;   // per light-source building id
     litByDistrict: Record<DistrictId, { lit: number; total: number }>;
     litCells: number; litScore: number;                             // litScore: Zwielicht 0.5, Hell 1, Strahlend 1.5
     version: number;                                                // incremented on every field change (render uses it)
   };
-  energy: { supply: number; demand: number; lightDemand: number; buildingDemand: number; capacity: number; shortage: boolean; buildingFactor: number; nightForecast: { ok: boolean; deficitLd: number } };   // sim-light
+  energy: { supply: number; demand: number; lightDemand: number; buildingDemand: number; capacity: number; shortage: boolean; buildingFactor: number; nightForecast: { ok: boolean; deficitLd: number }; nightFirm: number };   // sim-light; nightFirm = generation available during 'nacht' without solar
   aura: Record<AuraKind, Int8Array>;                                // sim-economy
   econ: {                                                           // sim-economy
     caps: Record<ResourceId, number>;
     rates: Record<ResourceId, { prod: number; cons: number }>;      // per minute, current
-    building: Map<number, { eff: number; status: BuildingStatus; workers: number }>;
+    building: Map<number, { eff: number; status: BuildingStatus; workers: number }>;   // EVERY building that has workers, production or `generates` — generators included (12.3)
     workforce: { total: number; employed: number; needed: number };
     housing: { capacity: number; avgComfort: number };
     leuchtkraft: number;
   };
   mods: unknown;                                                    // kernel-internal index; use ctx.stat()
 }
+
+/** The kernel allocates every slice of Derived with these neutral defaults BEFORE any system runs, so that a system may read any slice at any time (7.4):
+ *  typed arrays zero-filled at map size (occupancy filled with -1), empty Maps, litByDistrict zeros, energy { supply 0, demand 0, capacity 0, shortage false, buildingFactor 1, nightForecast ok },
+ *  econ.caps Infinity for every resource, rates 0, workforce 0, housing 0, leuchtkraft 0, city.crews { total: balance.crewsBase, busy 0 }, world = an empty 128×128 WorldGen. */
+export function emptyDerived(content: ContentDB): Derived;          // src/core/derived.ts (✔ foundation)
 export type SourceMode = 'voll' | 'gedimmt' | 'aus' | 'getrennt';
-export type BuildingStatus = 'ok' | 'constructing' | 'paused' | 'dunkel' | 'unterbesetzt' | 'mangel' | 'voll' | 'energie';
+export type BuildingStatus = 'ok' | 'queued' | 'constructing' | 'paused' | 'dunkel' | 'unterbesetzt' | 'mangel' | 'voll' | 'energie' | 'bereit';   // bereit = on-demand generator on standby
 ```
 
 ---
@@ -878,11 +1051,13 @@ export type BuildingStatus = 'ok' | 'constructing' | 'paused' | 'dunkel' | 'unte
 ### 7.1 Public API
 
 ```ts
+// src/core/sim.ts
 export interface SimView {
   readonly state: DeepReadonly<GameState>;
   readonly derived: Readonly<Derived>;
   readonly content: ContentDB;
   readonly q: Queries;                                              // section 10
+  readonly clock: { tick: Tick; day: number; phase: DayPhase; tickInDay: number };   // from the day clock (7.4); render, UI and audio use this, never state.time.tick, for time of day
 }
 export interface Sim extends SimView {
   tick(): void;                                                     // one fixed step
@@ -891,28 +1066,41 @@ export interface Sim extends SimView {
   dispatch(cmd: Command): CommandResult;                            // validate + apply, between ticks
   drainEvents(): SimEvent[];                                        // events since the last drain, in order
   applyOffline(elapsedMs: number): OfflineSummary;                  // section 17
-  serialize(): SaveEnvelope;
-  hash(): string;                                                   // stable hash of GameState (numbers rounded to 1e-3)
+  snapshot(): GameState;                                            // runs every beforeSave, then returns a deep plain-JSON copy of the state
+  hash(): string;                                                   // runs every beforeSave, then a stable hash of GameState WITHOUT `meta` and `time.paused` (numbers rounded to 1e-3)
 }
-export type NewGameOptions = { seed: number; title: 'lichtwart' | 'lichtwartin'; difficulty: DifficultyId; legacy?: LegacyCarry };
+export interface OfflineInfo { ticks: Tick; elapsedMs: number; resumedAtNight: boolean }
+export interface OfflineSummary { elapsedMs: number; simulated: boolean; ruecklage: Bundle; wissenToQueue: number; finishedJobs: number; reportsWaiting: number; expeditionsClaimed: number; arrivals: number; nightBridged: boolean }
+export type NewGameOptions = { seed: number; nowMs: number; title: 'lichtwart' | 'lichtwartin'; difficulty: DifficultyId; legacy?: LegacyCarry };   // nowMs only fills meta.createdAtMs
 export interface LegacyCarry { run: number; perks: string[]; eide: string[]; points: number; endingsSeen: EndingId[]; codex: Record<CodexCategory, string[]>; echos: EchoRef[]; constellations: Record<string, string> }
-export function createSim(content: ContentDB, init: { new: NewGameOptions } | { load: SaveEnvelope }, opts?: { debug?: boolean }): Sim;   // src/sim/kernel/createSim.ts
-export function registerSystems(): readonly SimSystem[];           // src/sim/kernel/registry.ts: [citySystem, lightSystem, economySystem, narrativeSystem]
+export interface SystemSet { city: SimSystem<CityQueries>; light: SimSystem<LightQueries>; economy: SimSystem<EconomyQueries>; narrative: SimSystem<NarrativeQueries> }
+
+// src/sim/kernel/index.ts — the kernel never imports a system; it is handed the set
+export function createSim(content: ContentDB, init: { new: NewGameOptions } | { load: GameState }, opts: { systems: SystemSet; debug?: boolean }): Sim;
+
+// src/sim/index.ts — the composition (the only file importing all four systems)
+export const SYSTEMS: SystemSet;                                    // { city: citySystem, light: lightSystem, economy: economySystem, narrative: narrativeSystem }
+export function createGameSim(content: ContentDB, init: { new: NewGameOptions } | { load: GameState }, opts?: { debug?: boolean }): Sim;
 ```
+
+`createSim({ load })` takes a **migrated and sanitized `GameState`**, never a save envelope: parsing, CRC, migration and sanitizing are the job of `src/sim/save` and the host (section 17). There is no `serialize()` on `Sim` and no `registerSystems()` anywhere.
 
 ### 7.2 System contract
 
 ```ts
-export interface SimSystem {
+export interface SimSystem<Q = unknown> {
   readonly id: 'city' | 'light' | 'economy' | 'narrative';
+  /** Called exactly once per sim, after the kernel allocated Derived and before create/rebuild. Returns the system's query object (section 10).
+   *  The object must be valid for the lifetime of the sim; each function refreshes the system's own stale derived data lazily before answering. */
+  queries(ctx: SimContext): Q;
   create?(ctx: SimContext): void;          // new game only; kernel has filled every state slice with empty defaults
-  rebuild?(ctx: SimContext): void;         // after create and after load: build own Derived slices
-  tick?(ctx: SimContext): void;            // every tick, in registry order
+  rebuild?(ctx: SimContext): void;         // after create and after load: build own Derived slices from state
+  tick?(ctx: SimContext): void;            // every tick, in the order city → light → economy → narrative
   onEvent?(ctx: SimContext, ev: SimEvent): void;   // every event, including the system's own
   commands?: { [K in Command['type']]?: CommandHandler<Extract<Command, { type: K }>> };
   collectModifiers?(ctx: SimContext, out: Modifier[]): void;
-  offline?(ctx: SimContext, info: OfflineInfo): void;
-  beforeSave?(ctx: SimContext): void;      // write packed data into the state (e.g. explored bitset)
+  offline?(ctx: SimContext, info: OfflineInfo, summary: OfflineSummary): void;   // fills its fields of the summary
+  beforeSave?(ctx: SimContext): void;      // write packed data into the state (e.g. explored bitset); must be idempotent
 }
 export interface CommandHandler<C> {
   check(ctx: SimContext, cmd: C): CommandResult;   // must not mutate anything
@@ -928,7 +1116,9 @@ Exactly one system handles each command type (section 8). A system writes only i
 ```ts
 export interface SimContext {
   readonly state: GameState; readonly derived: Derived; readonly content: ContentDB; readonly balance: BalanceDef;
-  readonly tick: Tick; readonly phase: DayPhase; readonly day: number;
+  readonly tick: Tick;                                              // state.time.tick (timers)
+  readonly clock: Tick; readonly phase: DayPhase; readonly day: number;   // from the day clock (7.4); phase honours nightWindow
+  readonly q: Queries;                                              // the four query objects; the ONLY way one system asks another a question
   rng(stream: RngStream): Rng;
   emit(ev: SimEvent): void;                                         // queued; delivered after the current system call returns
   stat(stat: StatId, base: number, scope?: StatScope): number;      // modifier aggregation (section 5.3)
@@ -937,13 +1127,14 @@ export interface SimContext {
   apply(effects: readonly Effect[], source: string): void;          // section 7.5
   readonly res: {
     get(id: ResourceId): number;
-    cap(id: ResourceId): number;                                    // from derived.econ.caps; Infinity for datenkerne
+    cap(id: ResourceId): number;                                    // from derived.econ.caps; Infinity for datenkerne and wissen
     has(b: Bundle): boolean;                                        // tolerant by EPS
     missing(b: Bundle): Bundle;                                     // empty object if affordable
-    pay(b: Bundle): boolean;                                        // all or nothing
-    add(id: ResourceId, n: number): number;                         // clamps to cap, returns the overflow
+    pay(b: Bundle): boolean;                                        // all or nothing; must not contain funken (use spendFunken)
+    add(id: ResourceId, n: number): number;                         // clamps to cap, returns the overflow; throws in dev for 'funken' unless called by sim-economy
     addBundle(b: Bundle): Bundle;                                   // returns the overflow bundle
   };
+  spendFunken(n: number, on: string): boolean;                      // all or nothing; pays, bumps the counter and emits 'funken/spent'. The one way any system spends Funken
   flag(id: string): number;                                         // 0 if unset
   setFlag(id: string, v: number): void;                             // emits 'story/flag'
   statValue(id: string): number; addStat(id: string, n?: number): void; maxStat(id: string, v: number): void;
@@ -951,20 +1142,39 @@ export interface SimContext {
   building(id: number): BuildingInst | undefined;                   // via derived.buildingIndex
   districtAt(x: number, y: number): DistrictId | null;
   districtOpen(id: DistrictId): boolean;
+  setNightWindow(w: { start: Tick; length: Tick } | null): void;    // sim-light only (Morgen ending)
 }
 ```
 
-### 7.4 Tick and dispatch order
+**Cross-system reads.** There are two legal ways to read another system's data:
+
+1. `ctx.q.<system>.<fn>()` — always correct, at any time (command checks, `onEvent`, `rebuild`, other queries). The owning system refreshes its stale *structural* derived data first. Refresh dependencies are acyclic and fixed: **city** (occupancy, index, crews) depends on nothing; the **light field and network** depend on city only (never on `derived.econ`); **economy structural data** (caps, workforce, housing, auras, generator `eff`) depends on city and the light field; **narrative** depends on all three. A query may therefore call "upstream" queries but never downstream ones.
+2. Direct `ctx.derived.<slice>` access — allowed only inside `tick()`, where the tick order defines freshness: a system sees this tick's values from systems before it and last tick's values from systems after it. Concretely: sim-light's energy step reads `derived.econ.building` (generator `eff`) from the previous tick; sim-economy reads `derived.energy.buildingFactor` and `derived.light.level` of the current tick.
+
+### 7.4 Initialisation, tick and dispatch order
+
+**Day clock.** `clock = state.time.tick − state.time.clockOffset`; `ctx.day = dayOf(clock)`, `ctx.phase = nightWindow ? (clock mod DAY_TICKS inside the window ? 'nacht' : 'tag') : phaseAt(clock)`. A new game starts with `tick = 0`, `clockOffset = 0`, `hold = true` (early day; the prologue releases the hold with a `clock` effect). While `hold` is true, or after an offline jump, `clockOffset` grows instead of the clock, so absolute timers keep running while the time of day stands still.
+
+**Initialisation** (normative; `createSim` does exactly this):
+
+1. Build the context; `derived = emptyDerived(content)`; modifier index = empty.
+2. For each system in order: `q[id] = system.queries(ctx)`.
+3. New game only: fill every state slice with empty defaults (kernel), apply the starting `clock` hold, then call `create(ctx)` of city, light, economy, narrative. Events and effects emitted during `create` are **queued**, not delivered.
+4. `rebuild(ctx)` of city, light, economy, narrative (each may read upstream slices; downstream slices still hold the neutral defaults).
+5. Rebuild the modifier index (`collectModifiers` of all four), emit `mods/changed`.
+6. `rebuild(ctx)` of light and then economy **again** (their results depend on modifiers and on each other's first pass). Rebuild functions must therefore be idempotent.
+7. Drain the queue as in a tick (step 4 below), then emit `game/started` or `game/loaded`.
 
 `tick()`:
 1. Return if `state.time.paused`.
-2. `tick += 1`, `meta.playTicks += 1`. On phase change emit `time/phase`; on day change emit `time/day`.
-3. For each system in order `city → light → economy → narrative`: call `tick(ctx)`, then drain the event queue: for every queued event, update kernel counters (7.6), then call `onEvent` of all four systems in order. Events emitted inside `onEvent` are appended to the same queue (a hard cap of 10 000 events per tick throws in dev).
-4. If modifiers were invalidated, rebuild the modifier index (by calling every `collectModifiers`).
+2. `tick += 1`, `meta.playTicks += 1`; if `hold`, `clockOffset += 1`. If the phase changed emit `time/phase`; if the day changed emit `time/day`.
+3. Every 4th tick: unlock buildings whose `unlockWhen` now holds.
+4. For each system in order `city → light → economy → narrative`: call `tick(ctx)`, then drain the event queue: for every queued event, update kernel counters (7.6), then call `onEvent` of all four systems in order. Events emitted inside `onEvent` are appended to the same queue (a hard cap of 10 000 events per tick throws in dev).
+5. If modifiers were invalidated, rebuild the modifier index, emit `mods/changed` and drain again.
 
-`dispatch(cmd)`: look up the handler; `check`; on failure return the result (no event); otherwise `run`, drain events as in step 3, rebuild modifiers if invalidated, return `{ ok: true }`. Debug commands (`debug/*`) are handled by the kernel and are rejected with `locked` unless the sim was created with `opts.debug` (dev builds, test mode and unit tests).
+`dispatch(cmd)`: look up the handler; `check`; on failure return the result (no event); otherwise `run`, drain events as in step 4, rebuild modifiers if invalidated (step 5), return `{ ok: true }`. Debug commands (`debug/*`) are handled by the kernel and are rejected with `locked` unless the sim was created with `opts.debug` (dev builds, test mode and unit tests).
 
-Derived data freshness: a system marks its own derived slice stale in `onEvent` and recomputes it (a) at the start of its next `tick`, and (b) lazily before answering one of its queries or command checks. `derived.occupancy` and `derived.buildingIndex` are always updated synchronously by sim-city inside the mutating command.
+Derived data freshness: a system marks its own derived slice stale in `onEvent` (including `mods/changed`) and recomputes it (a) at the start of its next `tick`, and (b) lazily inside its query functions. `derived.occupancy` and `derived.buildingIndex` are always updated synchronously by sim-city inside the mutating command.
 
 ### 7.5 Effect routing
 
@@ -972,19 +1182,19 @@ Derived data freshness: a system marks its own derived slice stale in `onEvent` 
 
 | Effect kinds | Applied by |
 |---|---|
-| `res` (overflow re-emitted as `res/overflow`), `flag`, `unlockBuilding`, `unlockFeature`, `maxLevel`, `blueprint`, `codex` | kernel |
-| `openDistrict`, `igniteAltfeuer`, `beaconLevel`, `placeFixed` | sim-city |
+| `res` (overflow re-emitted as `res/overflow`; a `funken` entry is dropped with a dev warning), `flag`, `unlockBuilding`, `unlockFeature`, `maxLevel`, `blueprint`, `codex`, `clock` | kernel |
+| `sightDistrict`, `openDistrict`, `igniteAltfeuer`, `beaconLevel`, `placeFixed`, `wunderteil` | sim-city |
 | `residents`, `pool`, `zuversicht` | sim-economy |
 | `echo`, `alltagsEcho`, `specialist`, `splitter`, `revealNode`, `dialogue`, `chronik` | sim-narrative |
-| `status`, `delay`, `licht`, `proviant`, `lootMul`, `skill` | sim-narrative, only inside an expedition (it filters them out before calling `ctx.apply`) |
+| `status`, `rast`, `licht`, `proviant`, `lootMul`, `skill` | sim-narrative, only inside an expedition (it filters them out before calling `ctx.apply`) |
 
 ### 7.6 Kernel counters (`state.stats`)
 
 The kernel increments these from events, so that requirements, achievements and the story never need a system-specific hook:
 
-`days`, `nights`, `builtTotal`, `built.<buildingId>`, `upgrades`, `demolished`, `rubbleCleared`, `ruinsSalvaged`, `landmarksRestored`, `megaStages`, `districtsOpen`, `altfeuerLit`, `quellenSealed`, `floodsSeen`, `floodsHeld`, `pickups.saumlicht`, `pickups.treibgut`, `pickups.echo`, `expeditionsLaunched`, `expeditionsReturned`, `foraysReturned`, `eventsResolved`, `checksPassed`, `checksFailed`, `nodesCleared`, `echosFound`, `echosRead`, `researchDone`, `trades`, `edictsSet`, `funkenSpent`, `funkenEarned`, `specialistsJoined`, `faehrtenDone`.
+`days`, `nights` (from `time/day` and `time/phase`, i.e. day-clock days actually played; offline jumps add none), `builtTotal`, `built.<buildingId>`, `builtOnWater`, `upgrades`, `demolished`, `rubbleCleared`, `ruinsSalvaged`, `ruinsPreserved`, `ruinsPreserved.<districtId>`, `ruinsOccupied.<districtId>` (preserved ruins with a tenant; decremented when the tenant leaves), `landmarksRestored`, `landmarksRestored.<districtId>`, `megaStages`, `wunderStages`, `districtsOpen`, `altfeuerLit`, `quellenSealed`, `quellenBedded`, `quellenTended` (sealed + bedded, current), `floodsSeen`, `floodsHeld`, `stormsSeen`, `stormsHeld`, `pickups.<kind>`, `expeditionsLaunched`, `expeditionsReturned`, `foraysReturned`, `eventsResolved`, `checksPassed`, `checksFailed`, `nodesCleared`, `ringsCleared`, `echosFound`, `echosRead`, `alltagFound`, `researchDone`, `trades`, `edictsSet`, `funkenSpent`, `funkenEarned`, `specialistsJoined`, `faehrtenDone`, `arrived.<poolKind>`, `nightTalks`.
 
-Systems additionally maintain (via `ctx.maxStat`): `residentsMax` and `zuversichtMax` (economy), `litCellsMax` and `nightsHeld` (light: nights without any Rückzug), `ringMax` (narrative).
+Systems additionally maintain (via `ctx.maxStat` / `ctx.addStat`): `residentsMax`, `zuversichtMax` and `festtage` (economy: completed game-days on which Zuversicht never dropped below 75), `litCellsMax` and `nightsHeld` (light: nights without any Rückzug), `ringMax` (narrative). Every counter named in a content `Requirement` must be in this list (content test).
 
 ---
 
@@ -995,52 +1205,68 @@ The UI (and only the UI and the test hook) issues commands through `GamePort.dis
 ```ts
 export type Command =
   // ---- sim-city
-  | { type: 'build/place'; building: BuildingId; x: number; y: number; rot: Rot; variant?: number }
+  | { type: 'build/place'; building: BuildingId; x: number; y: number; rot: Rot; variant?: number }   // if the footprint exactly covers a preserved ruin without tenant: Einzug
+  | { type: 'build/bulk'; op: 'upgrade' | 'convert'; building: BuildingId; district: DistrictId }   // every eligible building of that type in the district, cheapest first, as far as resources and the Bauliste allow
   | { type: 'build/upgrade'; id: number }
   | { type: 'build/convert'; id: number }                           // to def.convertTo
   | { type: 'build/move'; id: number; x: number; y: number; rot: Rot }
   | { type: 'build/demolish'; id: number }
   | { type: 'build/pause'; id: number; paused: boolean }
   | { type: 'build/rush'; id: number }                              // Sofortbau, pays Funken
-  | { type: 'build/style'; id: number; variant?: number; accent?: number | null }
+  | { type: 'build/style'; id: number; variant?: number; accent?: number | null; item?: string | null }   // item: Fundstück / Andenken on a fundsockel
+  | { type: 'job/cancel'; index: number }                           // remove a waiting job from the Bauliste (full refund)
   | { type: 'rubble/clear'; x: number; y: number }
+  | { type: 'rubble/sweep'; cells: number[] }                       // wipe gesture: clears every lit rubble cell in the list (≤ 32)
   | { type: 'ruin/salvage'; ruin: number }
+  | { type: 'ruin/preserve'; ruin: number }                         // Bewahren
+  | { type: 'ruin/release'; ruin: number }                          // undo Bewahren (refund per the demolish rule); only without tenant
   | { type: 'landmark/restore'; id: LandmarkId; purpose?: 'a' | 'b' }   // starts the next stage; purpose required for the last stage
   | { type: 'landmark/switch'; id: LandmarkId }
-  | { type: 'landmark/salvage'; id: LandmarkId }
-  | { type: 'megaproject/deliver'; id: MegaprojectId }              // delivers everything currently possible to the current stage
+  | { type: 'megaproject/deliver'; id: MegaprojectId; parts?: number }   // delivers everything currently possible to the current stage; parts = Wunderteile to add (Wunder only)
   | { type: 'megaproject/pin'; id: MegaprojectId | null }           // Dauerauftrag
   | { type: 'pickup/collect'; id: number }
   | { type: 'district/praegung'; district: DistrictId; praegung: PraegungId }
-  | { type: 'district/accent'; district: DistrictId; accent: number | null }
+  | { type: 'district/accent'; district: DistrictId; accent: number | null; accent2?: number | null }   // accent2: gradient partner (feature 'gradients')
+  | { type: 'district/gewand'; district: DistrictId; on: boolean }  // Bezirksgewand of a stage-3 Wunder
   | { type: 'style/accent'; accent: number }
   // ---- sim-light
   | { type: 'light/nightMode'; mode: NightMode }
   | { type: 'light/pulse'; district: DistrictId }                   // Lichtpuls, pays Funken
+  | { type: 'light/stimmung'; district: DistrictId; mode: 'strahl' | 'kerze' }   // once per game-day per district
+  | { type: 'light/dunkelstunde'; start?: number }                  // voluntary dark: 30 s now (Sternwarte deed, Brauch); Morgen ending: schedules the daily window at tickInDay `start`
+  | { type: 'quelle/target'; id: string; target: 'siegeln' | 'betten' }   // what an open Quelle is being tended towards
+  | { type: 'quelle/convert'; id: string }                          // Umbetten: lichtquell <-> schlafstatt, free, once per game-day
   // ---- sim-economy
   | { type: 'research/enqueue'; id: ResearchId }
   | { type: 'research/dequeue'; id: ResearchId }
   | { type: 'trade/exchange'; give: GoodId; get: GoodId; amount: number }   // amount of `give`
   | { type: 'trade/offer'; index: number }
   | { type: 'edict/set'; slot: number; edict: EdictId | null }
-  | { type: 'boost/schub'; id: number }                             // pays Funken
+  | { type: 'boost/schub'; building: BuildingId; district: DistrictId }   // pays Funken; all buildings of that type in that district
+  | { type: 'funken/geistesblitz' }                                 // pays Funken, grants Wissen
+  | { type: 'resource/pin'; res: ResourceId | null }                // "Merken"
   | { type: 'offline/collect' }                                     // moves the Rücklage into storage as far as it fits
   // ---- sim-narrative
-  | { type: 'expedition/launch'; node: NodeId; leader: SpecialistId | null; crew: number; supply: 'knapp' | 'normal' | 'reichlich'; foray?: boolean }
-  | { type: 'expedition/choose'; id: number; option: string }
-  | { type: 'expedition/recall'; id: number }
+  | { type: 'expedition/launch'; node: NodeId; leader: SpecialistId | null; crew: number; supply: 'knapp' | 'normal' | 'reichlich'; policy: ExpPolicy; foray?: boolean }
+  | { type: 'expedition/choose'; id: number; option: string }       // decides the next undecided event; valid from arrival (radio) until the claim (debrief)
+  | { type: 'expedition/reroll'; id: number }                       // Zweiter Blick: re-roll the last failed check once per event, pays Funken
+  | { type: 'expedition/recall'; id: number }                       // only while outbound
   | { type: 'expedition/rush'; id: number }                         // Eilmarsch, pays Funken
   | { type: 'expedition/claim'; id: number }
-  | { type: 'expedition/policy'; policy: 'aus' | 'vorsichtig' | 'ausgewogen' | 'riskant' }
+  | { type: 'expedition/policy'; id: number; policy: ExpPolicy }    // change the Vorgabe of a running expedition
   | { type: 'specialist/assign'; id: SpecialistId; building: number | null }
   | { type: 'story/ack'; inbox: number; choice?: string }           // dialogue seen (and answered)
   | { type: 'story/readEcho'; index: number }                       // index into state.story.echos
+  | { type: 'story/assembly' }                                      // call the Versammlung at the Leuchtfeuer (story.assembly 'ready' -> 'open')
   | { type: 'story/ending'; ending: EndingId }
+  | { type: 'story/nightTalk' }                                     // Nachtgespräch: once per game-night
   | { type: 'story/constellation'; id: string; name: string }
   | { type: 'tutorial/skip' }
+  | { type: 'tutorial/restart' }                                    // replays the steps as a guide in the existing city (no state is reset)
   // ---- kernel
   | { type: 'game/name'; name: string }
   | { type: 'game/pause'; paused: boolean }
+  | { type: 'ui/note'; id: UiNoteId }                               // the UI reports an onboarding fact; kernel sets flag 'ui_<id>' = 1 (whitelisted ids only)
   | { type: 'debug/grant'; bundle: Bundle }
   | { type: 'debug/flag'; id: string; v: number }
   | { type: 'debug/effects'; effects: Effect[] }
@@ -1048,8 +1274,9 @@ export type Command =
 
 export type ReasonCode =
   | 'unknown' | 'locked' | 'cost' | 'occupied' | 'terrain' | 'unexplored' | 'dark' | 'district_closed' | 'no_deposit' | 'no_slot'
-  | 'unique' | 'max_level' | 'level_gate' | 'busy' | 'no_crew' | 'not_found' | 'invalid' | 'requirements' | 'funken' | 'cooldown'
-  | 'limit' | 'protected' | 'team_slots' | 'crew' | 'leader_busy' | 'supplies' | 'queue_full' | 'nothing';
+  | 'max_level' | 'level_gate' | 'busy' | 'not_found' | 'invalid' | 'requirements' | 'funken' | 'cooldown'
+  | 'limit' | 'protected' | 'reserved' | 'team_slots' | 'crew' | 'leader_busy' | 'supplies' | 'queue_full' | 'nothing';
+// 'reserved': datenkerne are held back for story research (detail: 'need:<x>;have:<y>'). 'queue_full': Bauliste or research queue. A busy crew is never a rejection: the job is queued.
 ```
 
 Player-facing text for a reason is `t('reason.' + code)` (in `strings/de/common.ts`).
@@ -1063,7 +1290,8 @@ Events are facts about what happened. Render, UI and audio use them as triggers 
 ```ts
 export type SimEvent =
   | { type: 'game/started' } | { type: 'game/loaded' }
-  | { type: 'time/phase'; phase: DayPhase; day: number } | { type: 'time/day'; day: number }
+  | { type: 'time/phase'; phase: DayPhase; day: number } | { type: 'time/day'; day: number }   // never emitted by an offline jump (the day clock stands still)
+  | { type: 'time/hold'; hold: boolean } | { type: 'mods/changed' }
   | { type: 'effect'; effect: Effect; source: string }                               // routing only (7.5)
   // city
   | { type: 'building/placed'; id: number } | { type: 'building/completed'; id: number; level: number }
@@ -1071,36 +1299,43 @@ export type SimEvent =
   | { type: 'building/moved'; id: number; fromX: number; fromY: number } | { type: 'building/removed'; id: number; building: BuildingId; rect: CellRect }
   | { type: 'building/paused'; id: number; paused: boolean } | { type: 'building/styled'; id: number }
   | { type: 'rubble/cleared'; x: number; y: number; loot: Bundle }
+  | { type: 'job/queued'; job: Job } | { type: 'job/started'; job: Job } | { type: 'job/cancelled'; job: Job }
   | { type: 'ruin/salvageStarted'; ruin: number } | { type: 'ruin/salvaged'; ruin: number; loot: Bundle }
+  | { type: 'ruin/preserveStarted'; ruin: number } | { type: 'ruin/preserved'; ruin: number } | { type: 'ruin/released'; ruin: number } | { type: 'ruin/occupied'; ruin: number; building: number }
   | { type: 'landmark/stageStarted'; id: LandmarkId; stage: number } | { type: 'landmark/stage'; id: LandmarkId; stage: number }
-  | { type: 'landmark/restored'; id: LandmarkId; purpose: 'a' | 'b' } | { type: 'landmark/switched'; id: LandmarkId } | { type: 'landmark/salvaged'; id: LandmarkId }
-  | { type: 'megaproject/delivered'; id: MegaprojectId; bundle: Bundle } | { type: 'megaproject/stage'; id: MegaprojectId; stage: number } | { type: 'megaproject/completed'; id: MegaprojectId }
+  | { type: 'landmark/restored'; id: LandmarkId; purpose: 'a' | 'b' } | { type: 'landmark/switched'; id: LandmarkId } | { type: 'verbund/changed'; id: string; active: boolean }
+  | { type: 'megaproject/delivered'; id: MegaprojectId; bundle: Bundle; parts: number } | { type: 'megaproject/deed'; id: MegaprojectId; stage: number } | { type: 'megaproject/stage'; id: MegaprojectId; stage: number } | { type: 'megaproject/completed'; id: MegaprojectId }
+  | { type: 'wunderteil/found'; n: number }
   | { type: 'district/sighted'; id: DistrictId } | { type: 'district/opened'; id: DistrictId } | { type: 'district/altfeuer'; id: DistrictId }
   | { type: 'district/praegung'; id: DistrictId } | { type: 'style/changed' }
-  | { type: 'pickup/spawned'; id: number; kind: Pickup['kind'] } | { type: 'pickup/collected'; id: number; kind: Pickup['kind']; x: number; y: number } | { type: 'pickup/expired'; id: number }
+  | { type: 'pickup/spawned'; id: number; kind: Pickup['kind'] } | { type: 'pickup/collected'; id: number; kind: Pickup['kind']; x: number; y: number; auto: boolean }
   // light
   | { type: 'light/changed'; rect: CellRect; newlyLit: number; newlyRevealed: number; from?: Cell }   // from = source that caused it (reveal wave origin)
   | { type: 'light/source'; id: number; mode: SourceMode }
   | { type: 'light/shortage'; active: boolean } | { type: 'light/forecast'; ok: boolean; deficitLd: number }   // at every dusk
   | { type: 'light/pulse'; district: DistrictId }
-  | { type: 'quelle/sealed'; id: string } | { type: 'flood/forecast'; day: number } | { type: 'flood/started' } | { type: 'flood/ended'; held: boolean }
+  | { type: 'quelle/tended'; id: string; mode: 'lichtquell' | 'schlafstatt'; first: boolean } | { type: 'flood/forecast'; day: number } | { type: 'flood/started' } | { type: 'flood/ended'; held: boolean }
+  | { type: 'light/stimmung'; district: DistrictId; mode: 'strahl' | 'kerze' } | { type: 'light/dunkelstunde'; active: boolean }
+  | { type: 'weather/changed'; today: WeatherId; tomorrow: WeatherId } | { type: 'weather/stormEnded'; held: boolean }
   // economy
   | { type: 'res/shortage'; res: ResourceId; active: boolean } | { type: 'res/capReached'; res: ResourceId } | { type: 'res/overflow'; bundle: Bundle }
-  | { type: 'pop/arrived'; n: number; kind: PoolDef['kind'] } | { type: 'pop/mood'; band: 'rueckzug' | 'normal' | 'aufbruch' }
+  | { type: 'pop/arrived'; n: number; kind: PoolKind } | { type: 'pop/mood'; band: 'rueckzug' | 'normal' | 'aufbruch' }
   | { type: 'research/started'; id: ResearchId } | { type: 'research/completed'; id: ResearchId }
   | { type: 'trade/done' } | { type: 'edict/changed'; slot: number }
   | { type: 'funken/gained'; n: number; reason: string } | { type: 'funken/spent'; n: number; on: string }
   | { type: 'rank/up'; rank: number } | { type: 'achievement/unlocked'; id: AchievementId } | { type: 'offline/collected'; bundle: Bundle }
   // narrative
-  | { type: 'expedition/launched'; id: number } | { type: 'expedition/eventPending'; id: number } 
+  | { type: 'expedition/launched'; id: number } | { type: 'expedition/arrived'; id: number } | { type: 'expedition/eventPending'; id: number; via: 'funk' | 'bericht' }
   | { type: 'expedition/eventResolved'; id: number; event: EventId; option: string; success: boolean; key: string }
-  | { type: 'expedition/returning'; id: number; forced: boolean } | { type: 'expedition/returned'; id: number } | { type: 'expedition/claimed'; id: number }
+  | { type: 'expedition/recalled'; id: number } | { type: 'expedition/returned'; id: number; reportPending: boolean } | { type: 'expedition/claimed'; id: number; auto: boolean }
+  | { type: 'ring/cleared'; ring: number }
   | { type: 'node/revealed'; id: NodeId } | { type: 'node/cleared'; id: NodeId }
   | { type: 'specialist/joined'; id: SpecialistId } | { type: 'specialist/levelUp'; id: SpecialistId; level: number }
   | { type: 'specialist/assigned'; id: SpecialistId } | { type: 'specialist/status'; id: SpecialistId; status: MemberStatus | null } | { type: 'specialist/faehrte'; id: SpecialistId; step: number }
   | { type: 'story/dialogue'; inbox: number; dialogue: DialogueId; modal: boolean } | { type: 'story/gate'; chapter: number; gate: string }
   | { type: 'story/chapterComplete'; chapter: number } | { type: 'story/chapter'; chapter: number }
-  | { type: 'story/assembly' } | { type: 'story/ending'; ending: EndingId } | { type: 'story/flag'; id: string; v: number }
+  | { type: 'story/assemblyReady' } | { type: 'story/assembly' } | { type: 'story/ending'; ending: EndingId } | { type: 'story/flag'; id: string; v: number }
+  | { type: 'story/catchUp'; chapter: number; node: NodeId }
   | { type: 'echo/found'; index: number } | { type: 'echo/read'; index: number } | { type: 'splitter/recovered'; n: number }
   | { type: 'tutorial/step'; id: string | null }
   // kernel
@@ -1127,13 +1362,17 @@ export interface CityQueries {
   refund(id: number): Bundle;
   timer(id: number): { remainingSec: number; totalSec: number; rushFunken: number } | null;
   crews(): { total: number; busy: number };
+  jobs(): { job: Job; label: { k: 'building' | 'ruin' | 'landmark'; id: string }; etaSec: number }[];   // the Bauliste in order
+  bulkInfo(op: 'upgrade' | 'convert', building: BuildingId, district: DistrictId): { count: number; affordable: number; cost: Bundle; costAffordable: Bundle; seconds: number; allowed: CommandResult };
+  einzug(building: BuildingId): { ruin: number; rect: CellRect; rot: Rot }[];   // preserved ruins without tenant whose footprint fits this building exactly
   buildingAt(x: number, y: number): BuildingInst | null;
   ruinAt(x: number, y: number): RuinSite | null;                    // null if gone
-  ruinInfo(ruin: number): { site: RuinSite; state: RuinState | null; yield: Bundle; seconds: number; noteKey: string; landmark: LandmarkId | null };
+  ruinInfo(ruin: number): { site: RuinSite; state: RuinState | null; yield: Bundle; seconds: number; preserve: { cost: Bundle; seconds: number; wissen: number; aura: 'kultur' | 'gruen' }; salvageWissen: number; canSalvage: CommandResult; noteKey: string; landmark: LandmarkId | null };
   landmarkInfo(id: LandmarkId): { state: LandmarkState; site: RuinSite; next: StageDef | null; remainingSec: number; canSwitch: boolean; visible: boolean };
-  megaprojectInfo(id: MegaprojectId): { state: MegaprojectState; done: boolean; available: boolean; need: Bundle; deliverable: Bundle; site: FixedSite };
+  megaprojectInfo(id: MegaprojectId): { state: MegaprojectState; done: boolean; available: boolean; need: Bundle; deliverable: Bundle; deed: { key: string; done: boolean; focus?: FocusTarget } | null; parts: { have: number; usable: number; sharePerPart: number }; site: FixedSite };
+  verbuende(): { def: VerbundDef; active: boolean }[];
   activeMegaproject(): MegaprojectId | null;                        // the current chapter project
-  districtInfo(id: DistrictId): { state: DistrictState; litShare: number; reclaimedShare: number; praegungen: PraegungId[]; canChoosePraegung: boolean };
+  districtInfo(id: DistrictId): { state: DistrictState; litShare: number; reclaimedShare: number; praegungen: PraegungId[]; canChoosePraegung: CommandResult; ruins: { total: number; preserved: number; gone: number } };
   rubbleAt(x: number, y: number): boolean;
   pickupAt(x: number, y: number): Pickup | null;                    // within 1 cell
   freeSlots(): FixedSite[];                                         // free wabenslot sites
@@ -1143,12 +1382,17 @@ export interface LightQueries {
   levelAt(x: number, y: number): 0 | 1 | 2 | 3;
   exploredAt(x: number, y: number): boolean;
   preview(building: BuildingId, level: number, x: number, y: number, rot: Rot): { connected: boolean; newlyLit: number; newlyRevealed: number; radius: number };
-  energy(): { supply: number; demand: number; lightDemand: number; buildingDemand: number; stored: number; capacity: number; net: number; shortage: boolean };
-  forecast(): { ok: boolean; deficitLd: number; emptyInSec: number | null };   // for the coming (or current) night
+  energy(): { supply: number; demand: number; lightDemand: number; buildingDemand: number; stored: number; capacity: number; net: number; shortage: boolean; nightFirm: number; nightDemand: number };
+  forecast(): { ok: boolean; deficitLd: number; emptyInSec: number | null };   // for the coming (or current) night, including tomorrow's weather
+  forecastWith(change: { building: BuildingId; level: number; district: DistrictId; remove?: boolean }): { ok: boolean; deficitLd: number };   // placement preview: »hält heute Nacht: ja/nein«
   source(id: number): { mode: SourceMode; depth: number; draw: number; spec: LightSpec } | null;
   pressure(district: DistrictId): number;
-  quellen(): { id: string; x: number; y: number; strength: number; visible: boolean; sealed: boolean; progress: number }[];   // progress 0..1
-  flood(): { forecastDay: number | null; active: boolean };
+  quellen(): { id: string; x: number; y: number; strength: number; district: DistrictId; visible: boolean; state: QuelleState; progress: number; holding: boolean; canConvert: CommandResult }[];   // progress 0..1; holding = the condition is met right now
+  flood(): { forecastDay: number | null; active: boolean; kind: 'flut' | 'sternennacht' };
+  weather(): { district: DistrictId; today: WeatherId; forecast: WeatherId[] } | null;   // null until feature 'weather'
+  stimmung(district: DistrictId): { mode: 'strahl' | 'kerze'; canChange: CommandResult };
+  dunkelstunde(): { active: boolean; remainingSec: number; window: { startSec: number; lengthSec: number } | null; allowed: CommandResult };
+  guarded(id: number): boolean;                                     // Hüterlicht: the source is within guardRadius of a Quelle in progress (dimmed last, exempt from night modes)
   saumCells(max: number): Cell[];                                   // sample of dark cells adjacent to light (pickups, Schemen)
 }
 
@@ -1161,8 +1405,15 @@ export interface EconomyQueries {
   zuversicht(): { value: number; target: number; band: 'rueckzug' | 'normal' | 'aufbruch'; parts: { key: string; value: number }[] };   // key -> t('z.' + key)
   wissenRate(): number;
   research(id: ResearchId): { state: 'hidden' | 'locked' | 'available' | 'queued' | 'active' | 'done'; cost: number; progress: number; level: number; missing: ResearchId[]; needsBlueprint: boolean; etaSec: number | null };
-  researchQueue(): { queue: ResearchId[]; max: number };
-  trade(): { unlocked: boolean; ratio: number; volumeLeft: number; offers: TradeOffer[] };
+  researchQueue(): { queue: ResearchId[]; max: number; suggestion: ResearchId | null };   // suggestion: cheapest available node when the queue is empty
+  datenkerne(): { have: number; reserved: number; free: number };  // reserved = datenkerne of not-yet-done `story` research with tier ≤ current chapter
+  wissenSources(): { key: string; perMin: number }[];              // breakdown for the research screen
+  schub(building: BuildingId, district: DistrictId): { cost: number; count: number; active: boolean; allowed: CommandResult };
+  geistesblitz(): { wissen: number; cost: number; allowed: CommandResult };
+  pinned(): ResourceId | null;
+  hudResources(): ResourceId[];                                     // at most 3: the goods the tracked goal currently needs (pinned first), unlocked resources only
+  workforceImpact(extraCrew: number): { before: number; after: number; unstaffed: { building: number; lost: number }[] };   // team builder preview
+  trade(): { unlocked: boolean; ratio: number; volumeLeft: number; offers: TradeOffer[] };   // ratio ≥ balance.trade.minRatio, always
   tradeQuote(give: GoodId, get: GoodId, amount: number): { receive: number; allowed: CommandResult };
   edicts(): { slots: number; active: (EdictId | null)[]; available: EdictId[]; canChange: boolean };
   rank(): { rank: number; leuchtkraft: number; next: number; parts: { key: string; value: number }[] };
@@ -1174,13 +1425,16 @@ export interface EconomyQueries {
 export interface EventPresentation {
   expedition: number; event: EventId; illustration: IllustrationId;
   title: string; intro: string;                                     // final German text, tokens resolved
-  options: { id: string; label: string; locked: boolean; lockKey?: string; cost: { licht?: number; proviant?: number }; check?: { skill: SkillId; difficulty: Difficulty; chance: number | null } }[];   // chance null unless ex1 researched
+  via: 'funk' | 'bericht';                                          // decided by radio while the team is on its way back, or at the debrief
+  manual: boolean;
+  options: { id: string; label: string; locked: boolean; lockKey?: string; cost: { licht?: number; proviant?: number }; check?: { skill: SkillId; difficulty: Difficulty; chance: number } }[];   // chance is ALWAYS the exact percentage
+  canReroll: CommandResult;                                         // Zweiter Blick on the previous failed check
 }
 export interface NarrativeQueries {
   nodes(): { def: ExpeditionNodeDef; state: 'hidden' | 'visible' | 'available' | 'active' | 'cleared'; name: string }[];   // includes current ring nodes
-  forecast(node: NodeId, leader: SpecialistId | null, crew: number, supply: 'knapp' | 'normal' | 'reichlich', foray?: boolean): { durationSec: number; cost: Bundle; licht: number; proviant: number; allowed: CommandResult; risk: 'niedrig' | 'mittel' | 'hoch' };
-  teams(): { slots: number; used: number; crewAvailable: number; postTier: number; gearTier: number };
-  expedition(id: number): { exp: Expedition; nodeName: string; progress: number; remainingSec: number } | null;
+  forecast(node: NodeId, leader: SpecialistId | null, crew: number, supply: 'knapp' | 'normal' | 'reichlich', foray?: boolean): { durationSec: number; cost: Bundle; licht: number; proviant: number; allowed: CommandResult; risk: 'niedrig' | 'mittel' | 'hoch'; preview: { kind: NodeKind; events: number; sure: Effect[] } | null };   // preview needs the node to be cleared-adjacent and research ex1
+  teams(): { slots: number; used: number; resting: number; crewAvailable: number; crewCap: number; postTier: number; gearTier: number };
+  expedition(id: number): { exp: Expedition; nodeName: string; progress: number; remainingSec: number; undecided: number; reportReady: boolean } | null;
   pendingEvent(id: number): EventPresentation | null;
   outcomeText(id: number, logIndex: number): { text: string; effects: Effect[] };   // result text of a resolved event option
   specialist(id: SpecialistId): { def: SpecialistDef; state: SpecialistState; joined: boolean; xpNext: number; available: boolean } ;
@@ -1189,9 +1443,12 @@ export interface NarrativeQueries {
   inbox(): { item: InboxItem; def: DialogueDef }[];
   kiName(): string;                                                 // 'Docht' until 4 Splitter, then 'Kandela'
   tokens(): Record<string, string>;                                 // {KI}, {Titel}, {Stadt}
-  endings(): { id: EndingId; available: boolean }[];
-  assembly(): { speakers: { id: SpecialistId; stance: EndingId; lines: [string, string] }[]; mood: Record<EndingId, number> } | null;
-  tutorial(): { step: TutorialStepDef; text: string } | null;
+  endings(): { id: EndingId; available: boolean; hint: string | null }[];   // the four seats at the fire; hint = one line on what is missing (final German text), null when available
+  assembly(): { state: 'closed' | 'ready' | 'open'; canCall: CommandResult; speakers: { id: SpecialistId; stance: EndingId; lines: [string, string] }[]; mood: Record<EndingId, number> };
+  nightTalk(): { available: boolean; bindung: number; allowed: CommandResult };
+  nachleuchten(): { pct: number; zehrLoss: number } | null;         // Nachleuchten-Anzeige (from chapter 5): authored step by chapter minus the Zehrlicht loss; never a function of time
+  catchUp(): { node: NodeId; good: ResourceId } | null;             // Aufholhilfe offer
+  tutorial(): { step: TutorialStepDef; text: string; replay: boolean } | null;
   legacy(): { points: number; perks: { def: LegacyPerkDef; owned: boolean }[]; eide: EidDef[] };
   chronik(): { day: number; text: string }[];
 }
@@ -1332,6 +1589,8 @@ Per tick, in this order:
 **Specialists:** XP per `balance.expedition.xp` (lead: `leadPerMin`), levels 1–10 with `xpNext = curve[0] × level^curve[1]`; each level scales the `lead` modifiers by +3 %. One job at a time (`at`). Statuses bench a specialist until `statusUntil` (`stat('injuryTime', injuryMinPerTier × tier)` minutes). Fährte steps advance when their `Requirement` holds.
 
 **Story director** (once per second): fire eligible dialogues (trigger true, chapter reached, not fired; highest priority first, at most one new modal at a time); evaluate chapter gates (emit `story/gate` on each newly met gate); when all gates hold emit `story/chapterComplete`, apply `onComplete`, advance `chapter`, apply the next `onStart`, emit `story/chapter`. Chapter 7 completion opens the Versammlung (`story/assembly`); `story/ending` applies the ending's effects, records it in `legacy.endingsSeen`, activates the epilogue modifiers and unlocks features `wunder`, `rings` (if not yet) and `legacy`. The host writes a bookmark save immediately before the choice (section 17).
+
+**Reserved story flags** (`state.flags`, written only through `flag` effects or `ctx.setFlag`; names are identical in GAME_DESIGN, Anhang C.3): `kandela_bindung` (0–19; the `splitter` effect increments `story.splitter` and adds its `bindung` to this flag; the seven Splittergespräche add 1 each through dialogue choices), `these_gefunden`, `und_du`, `zehr_gebaut` (set by sim-light; the burn time itself is `state.light.zehrTicks`, not a flag), `zehrlicht_bekannt`, `zehr_gekauft`, `schemen_gesehen`, `schemen_gegruesst`, `zettel_gehaengt`, `zettel_verheizt`, `hat_post`, `glut_respekt`. Ending requirements are plain `Requirement`s in content: `zwielicht` = flag `these_gefunden` + building `schwellenhaus` + Odile's Fährte complete (flag `faehrte_odile` min 3, which sim-narrative mirrors from `SpecialistState.faehrte` as `faehrte_<id>`); `waechter` = flag `kandela_bindung` min 12 + flag `und_du`. Follow-up events use the parent id plus a letter (`ev13b`).
 
 **Echos:** `echo` effects append to `story.echos` (no duplicates), `alltagsEcho` appends a seed; reading (`story/readEcho`) grants `stat('echoWissen', def.wissen)` Wissen once. **Tutorial:** linear steps from `content.tutorial`; a step completes when `completeWhen` holds; `tutorial/skip` ends it. **Legacy:** `q.narrative.legacy()` computes points `= floor(LK / 1000) + 2 × endingsSeen + floor(achievements / 5)`; the host starts a new run with `createSim(content, { new: { …, legacy } })`.
 
