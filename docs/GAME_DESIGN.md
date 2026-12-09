@@ -194,7 +194,7 @@ Jede Lichtquelle stempelt ganzzahlige Beiträge auf das Feldraster: **3** im Ker
 - Ein **Lichtmast lässt sich an Ort und Stelle zum Lichtrelais umbauen** (Kosten des Relais abzüglich der Hälfte des Mastes), einzeln oder mit dem Sammelwerkzeug »alle Masten dieses Bezirks« samt Summenvorschau (8.0). Das verhindert Mastenwälder im späten Spiel.
 - Schon Kapitel 1 hat eine mittlere Quelle: den **Laternenplatz**. Die Bezugsstadt beleuchtet das Laternenviertel mit dem Leuchtfeuer, vier Laternenplätzen und etwa neun Masten, nicht mit zwanzig Masten.
 - Helle Felder je Energie: Mast 3,3 · Laternenplatz 4,3 · Relais 7,3 · Bogenturm 9,4. Größere Quellen sind immer effizienter.
-- Das Leuchtfeuer der Stufe 1 trägt den ganzen Einstieg (bis zu vier Masten, Bergungshof, Kondensator, Hydrokultur und zwölf Bewohner brauchen am Tag höchstens 12 E): Im Prolog kann kein Energiemangel entstehen, bevor Energie erklärt ist.
+- Das Leuchtfeuer der Stufe 1 trägt den ganzen Einstieg (bis zu drei Masten, Bergungshof, Kondensator, Hydrokultur und zwölf Bewohner brauchen am Tag höchstens 12 E): Im Prolog kann kein Energiemangel entstehen, bevor Energie erklärt ist.
 - **Das Leuchtfeuer geht nie aus und erzeugt immer Energie.** Es gibt keinen Zustand, in dem das Spiel verloren ist.
 
 ### 6.3 Verbindung
@@ -1125,7 +1125,7 @@ Sie war 123 Jahre lang der Lichtwart und ist jetzt dein Lehrling. Ein Zehntel vo
 - **Befangenheit:** Neun Zehntel von ihr schlafen im Dämmer, und sie schuldet ein Versprechen. Deshalb entscheidet sie am Ende nicht: »Ich bin vollständig, und ich bin ein Zehntel. Der Rest von mir schläft da draußen bei ihnen. Deshalb entscheide nicht ich. Ich bin befangen.«
 - **Komik:** Sie hat keine Routine für die Nacht und lernt sie von einem Neunzehnjährigen. Ihre Uhr besteht darauf, dass Dienstag ist.
 - **Kandela-Bindung (0–19):** Jeder der sechs zu bergenden Splitter lässt sich rücksichtsvoll oder zweckmäßig holen (0–2 Punkte), dazu sieben »Splittergespräche« (je +1). Die Bindung entscheidet nur über das geheime Ende. Rücksichtsvolle Wahlen sind am Ton erkennbar (sie lassen ihr Zeit), nie an einem Symbol.
-- **Nachtgespräche (ab Kapitel 5, nichts ist verpassbar):** Einmal je Spielnacht kann man sich ans Feuer setzen; Kandela stellt eine ihrer Fragen (40 verfasste, danach erzeugte). Jedes Gespräch gibt +1 Bindung, bis die Bindung 12 erreicht. Wer alle Splitter zweckmäßig geholt hat, braucht also höchstens fünf Abende. Sobald Bindung ≥ 12 und alle sieben Splitter beisammen sind, erscheint im Nachtgespräch die Frage »Und was willst du?«.
+- **Nachtgespräche (ab Kapitel 5, nichts ist verpassbar):** Einmal je Spielnacht kann man sich ans Feuer setzen; Kandela stellt eine ihrer Fragen (40 verfasste; danach beginnen sie in neuer Reihenfolge von vorn). Jedes Gespräch gibt +1 Bindung, bis die Bindung 12 erreicht. Wer alle Splitter zweckmäßig geholt hat, braucht also höchstens fünf Abende. Sobald Bindung ≥ 12 und alle sieben Splitter beisammen sind, erscheint im Nachtgespräch die Frage »Und was willst du?«.
 - **Nachtwache:** So heißt der Fortschritt während der Abwesenheit. »Ich habe acht Stunden Wache gehalten. Danach habe ich die Arbeit ruhen lassen. Auch eine Stadt muss schlafen.« Schließt man die App bei Nacht, sagt sie Gute Nacht.
 
 **Odile** (⚠): Komponistin, gestorben mit 27 im Jahr 97, 45 Jahre eine Bleibende, 31 Jahre im Dämmer. Die erste Schläferin, die wieder zu sich kommt, in einer Leselampe. Sie hat gegen das Dunkel gestimmt und nie ganz geschlafen. Sie ist das Schemen an der Haltestelle, das den Kopf dreht; die Kinder nennen sie »die Pünktliche« (»Ich war in meinem ganzen Leben kein einziges Mal pünktlich.«). Sie lebt in den Lampen der Stadt und reist in einer getragenen Laterne mit. Warm, neugierig, ein wenig aus der Zeit gefallen, nicht bitter – und der lebende Beweis, dass nicht alle gewählt haben.
@@ -1233,8 +1233,8 @@ Erzählerisch ist es das Dienstbuch der Lichtwacht, letzter Eintrag »Geprüft. 
 ## 17. Abwesenheit: die »Nachtwache«
 
 - **Rücklage** (das einzige passive Einkommen): Während die App geschlossen ist, legt die Stadt 6,25 % ihrer Nettoerträge zurück (Güter, Wissen, Zuzug), höchstens 8 Stunden lang, also höchstens 30 Minuten Einkommen. Ein Tipp sammelt sie ein. Was nicht ins Lager passt, bleibt in der Rücklage liegen. Wissen aus der Rücklage fließt von selbst in die Forschungs-Warteschlange. Forschung `er7` verlängert auf 12 Stunden.
-- **Arbeitsuhren laufen zu 100 % weiter**, bis zu 16 Stunden: Bau, Ausbau, Bergen, Bewahren und Restaurieren (die Bauliste wird abgearbeitet), Reisen der Expeditionen, Rast, Handelsangebote. **Expeditionen kommen immer an:** Sie sind bei der Rückkehr zu Hause und warten mit ihrem Bericht (12.3); mit einer Vorgabe haben sie schon ausgepackt.
-- **Die Stadtuhr steht still.** Tageszeit und Spieltag bleiben, wo sie beim Schließen waren. Man verpasst keine Nacht, keinen Fensterfest-Jahrestag und kein Wetter, und nichts, was »einmal je Spieltag« geht, verfällt.
+- **Arbeitsuhren laufen zu 100 % weiter**, bis zu 16 Stunden: Bau, Ausbau, Bergen, Bewahren und Restaurieren (die Bauliste wird abgearbeitet), Reisen der Expeditionen, Rast. **Expeditionen kommen immer an:** Sie sind bei der Rückkehr zu Hause und warten mit ihrem Bericht (12.3); mit einer Vorgabe haben sie schon ausgepackt.
+- **Die Stadtuhr steht still.** Tageszeit und Spieltag bleiben, wo sie beim Schließen waren. Man verpasst keine Nacht, keinen Fensterfest-Jahrestag, kein Wetter und kein Handelsangebot des Tages, und nichts, was »einmal je Spieltag« geht, verfällt.
 - **Nie während der Abwesenheit:** Dämmerflut, Sturm, sinkende Zuversicht, schwindende Vorräte, Abdunkeln.
 - **Angefangenes bleibt:** Der Fortschritt beim Versiegeln oder Betten einer Quelle bleibt erhalten und läuft weiter, wenn die Nachtprognose beim Schließen »hält« zeigte.
 - Abwesenheiten unter 5 Minuten werden ganz normal weitergerechnet; ein App-Wechsel wird nicht bestraft.
@@ -1273,7 +1273,7 @@ Erzählerisch ist es das Dienstbuch der Lichtwacht, letzter Eintrag »Geprüft. 
 - **Kamera:** ein Finger verschiebt, zwei Finger zoomen und drehen. Drehen beginnt erst ab 15° Verdrehung (vorher zoomt die Geste nur); die Drehung lässt sich in den Einstellungen sperren. Einhändig: Doppeltipp-und-Ziehen zoomt; ein Kompassknopf dreht in 90°-Schritten und setzt auf Norden zurück. Maus und Tastatur für den Test am Rechner.
 - **Bauen mit dem Daumen (Grundeinstellung »Fadenkreuz«):** Die Vorschau des Gebäudes steht fest im oberen Drittel des Bildes, oberhalb der Daumenzone; man verschiebt die Karte darunter. Ein Tipp auf die Karte holt die Vorschau dorthin. Sie rastet auf das nächste gültige Feld im Umkreis von einem Feld ein. Unten sitzt eine feste Leiste mit **Bestätigen · Drehen · Abbrechen** (je mindestens 56 px); nichts Wichtiges liegt je unter dem Finger. Vor dem Bestätigen zeigt die Vorschau Lichtstufe, Verbindung, Nachbarschaftsboni und die Wirkung auf die Nachtprognose.
 - **Wahlweise »Ziehen«:** Die Vorschau hängt an einem Griff (mindestens 64 px) und schwebt 1,5 cm über dem Finger; Loslassen setzt nicht, erst die Leiste bestätigt.
-- **Reihen und Flächen:** Wege, Masten und Dekoration lassen sich nach dem ersten Setzen als Linie ziehen; Trümmer räumt man mit einer Wischbewegung (8.0).
+- **Reihen und Flächen:** Nach dem Bestätigen bleibt die Vorschau desselben Gebäudes aktiv und springt ein Feld weiter, bis man abbricht – so setzt man Masten und Dekoration in Reihe; Trümmer räumt man mit einer Wischbewegung (8.0).
 - **Leiste oben (HUD):** höchstens fünf Kacheln: die bis zu drei Güter, die das verfolgte Ziel gerade braucht, dazu Energie und Funken. Alles andere liegt hinter der Kachel »Lager«. Güter erscheinen erst, wenn sie freigeschaltet sind. Tageszeit, Nachtprognose und Speicherstand sind **ein** Bogen. Rot wird nur die eine gesammelte Warnung, nie eine Kachel für sich.
 - **Fünf Ziele in der Leiste:** Bauen · Expeditionen · Forschung · Stadt · Wachbuch.
 - **Berührungsflächen** mindestens 48 px; Hauptaktionen in den unteren 40 % des Bildes; Linkshänder-Spiegelung; sichere Bereiche um Kamera-Aussparungen.
@@ -1304,8 +1304,8 @@ Erzählerisch ist es das Dienstbuch der Lichtwacht, letzter Eintrag »Geprüft. 
 9. **Ehrliche Aufholhilfe.** Dauert ein Kapitel länger als das Anderthalbfache der Bezugszeit, bietet die Stadt-KI einen Fundort an, der sicher das Engpassgut liefert. Freiwillig und sichtbar; keine versteckte Schwierigkeitsanpassung.
 10. **Keine Werbung, keine Käufe, keine Premiumwährung, keine Energie-Timer, keine Online-Pflicht, kein Sammeln von Daten.** Funken entstehen nur aus Handlungen und sind niedrig gedeckelt.
 11. **Kein FOMO.** Nichts ist an den echten Kalender gebunden; nichts läuft ab: Saumlichter und Treibgut bleiben liegen (bis zur Obergrenze), Wissen hat keine Obergrenze, Entscheidungen warten, Tagesrechte verfallen nicht während der Abwesenheit, und kein Ende ist verpassbar.
-13. **Keine Fallen.** Datenkerne für die Geschichte sind reserviert (Abschnitt 14); jeder Kauf, der einen späteren Pflichtschritt gefährden würde, wird vorher erklärt und verhindert.
-12. **Schwierigkeit wählbar:** Gelassen / Standard / Fordernd verändern nur Dämmerdruck, Fluthäufigkeit und Beute (±20 %). Erfolge gibt es in allen dreien.
+12. **Keine Fallen.** Datenkerne für die Geschichte sind reserviert (Abschnitt 14); jeder Kauf, der einen späteren Pflichtschritt gefährden würde, wird vorher erklärt und verhindert.
+13. **Schwierigkeit wählbar:** Gelassen / Standard / Fordernd verändern nur Dämmerdruck, Fluthäufigkeit und Beute (±20 %). Erfolge gibt es in allen dreien.
 
 ---
 
@@ -1738,7 +1738,7 @@ Keine Wahl ist als falsch markiert. **Sicher:** Bauplan »Zehrlampe« (wer nicht
 
 ### C.3 Merker der Geschichte (reiner Spielstand)
 
-`splitter` (0–7) · `kandela_bindung` (0–19) · `nachtgespraeche` (Anzahl) · `dunkelstunde_gehalten` · `versammlung_offen` · `zehr_gebaut` (die Brenndauer der Zehrlampen zählt der Spielstand eigens mit) · `zehrlicht_bekannt`, `zehr_gekauft` · `schemen_gesehen`, `schemen_gegruesst` · `zettel_gehaengt`, `zettel_verheizt`, `hat_post` · `glut_respekt` · `these_gefunden` · `und_du` (die Frage »Und was willst du?« wurde gestellt) · `faehrte_<id>` (0–3, Stand jeder Fährte) · `fuchs`, `nocturne`, `nocturne_klang` (Andenken und ihre Folgen) · `ui_<id>` (Bedienschritte der Einführung: `ui_camera_moved`, `ui_overlay_opened`, `ui_photo_taken`). Echos, gebaute Gebäude und das gewählte Ende werden nicht als Merker geführt; sie stehen ohnehin im Spielstand.
+`splitter` (0–7) · `kandela_bindung` (0–19) · `nachtgespraeche` (Anzahl) · `dunkelstunde_gehalten` · `versammlung_offen` · `zehr_gebaut` (die Brenndauer der Zehrlampen zählt der Spielstand eigens mit) · `zehrlicht_bekannt`, `zehr_gekauft` · `schemen_gesehen`, `schemen_gegruesst` · `zettel_gehaengt`, `zettel_verheizt`, `hat_post` · `glut_respekt` · `these_gefunden` · `und_du` (die Frage »Und was willst du?« wurde gestellt) · `faehrte_<id>` (0–3, Stand jeder Fährte) · `fuchs`, `nocturne`, `nocturne_klang` (Andenken und ihre Folgen) · `ui_<id>` (Bedienschritte der Einführung: `ui_camera_moved`, `ui_overlay_opened`, `ui_photo_taken`, `ui_placement_moved`, `ui_accent_chosen`, `ui_city_named`). Echos, gebaute Gebäude und das gewählte Ende werden nicht als Merker geführt; sie stehen ohnehin im Spielstand.
 
 ### C.4 Feste Zahlen der Geschichte (eine Quelle für alle Texte)
 

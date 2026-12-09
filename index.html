@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#080C16" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="description" content="AFTERLIGHT – hol eine verloschene Stadt Licht für Licht zurück." />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <title>AFTERLIGHT</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #080C16; color: #D5DFEA; overflow: hidden; overscroll-behavior: none;
+        font-family: system-ui, Roboto, "Noto Sans", sans-serif; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+      #app { position: fixed; inset: 0; }
+      #scene { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+      #ui { position: absolute; inset: 0; pointer-events: none; }
+      #boot { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+        background: #080C16; transition: opacity 320ms ease-out; z-index: 100; }
+      #boot.is-done { opacity: 0; pointer-events: none; }
+      #boot[hidden] { display: none; }
+      #boot .boot-logo { font-size: 28px; letter-spacing: 0.42em; padding-left: 0.42em; color: #FFC266; text-shadow: 0 0 18px rgba(255, 179, 71, 0.55); }
+      #boot .boot-dot { width: 10px; height: 10px; border-radius: 50%; background: #FFB347; box-shadow: 0 0 24px 8px rgba(255, 179, 71, 0.45); animation: boot-pulse 1.6s ease-in-out infinite; }
+      #boot .boot-msg { font-size: 14px; color: #9FB2C8; max-width: 80vw; text-align: center; min-height: 1.4em; }
+      @keyframes boot-pulse { 0%, 100% { opacity: 0.35; transform: scale(0.8); } 50% { opacity: 1; transform: scale(1.15); } }
+    </style>
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="scene"></canvas>
+      <div id="ui"></div>
+      <div id="boot" role="status" aria-live="polite">
+        <div class="boot-dot"></div>
+        <div class="boot-logo">AFTERLIGHT</div>
+        <div class="boot-msg" id="boot-msg"></div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,31 @@
+/* HUD (prefix hud-). Foundation stub layout; ui-hud-build owns and replaces it. */
+.hud-root { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between; pointer-events: none;
+  padding: calc(var(--sa-top) + 8px) calc(var(--sa-right) + 8px) calc(var(--sa-bottom) + 8px) calc(var(--sa-left) + 8px); box-sizing: border-box; }
+.hud-top { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.hud-chips { display: flex; gap: 6px; flex-wrap: nowrap; max-width: 100%; overflow: hidden; }
+.hud-pill { padding: 4px 10px; background: var(--ink-800); border: 1px solid var(--ink-500); color: var(--mist-300); font-size: var(--fs-12); pointer-events: auto; }
+.hud-nav { display: flex; justify-content: space-between; gap: 6px; pointer-events: auto; background: var(--ink-800); border: 1px solid var(--ink-500); padding: 4px; }
+.hud-nav__btn { flex: 1 1 0; min-width: 0; min-height: 56px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; background: transparent; border: 0;
+  color: var(--mist-300); font: inherit; font-size: calc(11px * var(--text-scale)); padding: 0 2px; }
+.hud-nav__btn:active { color: var(--amber-400); }
+.hud-nav__btn span:last-child { overflow: hidden; text-overflow: ellipsis; max-width: 100%; white-space: nowrap; }
+@media (orientation: landscape) {
+  .hud-root { flex-direction: row-reverse; }
+  .hud-nav { flex-direction: column; justify-content: flex-start; align-self: stretch; width: 76px; }
+  .hud-nav__btn { flex: 0 0 56px; }
+}
+.hud-build { display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: var(--gap); }
+.hud-card { min-height: 72px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; text-align: left; background: var(--ink-700); border: 1px solid var(--ink-500);
+  color: var(--mist-100); font: inherit; clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%); }
+.hud-card.is-poor .hud-card__name { color: var(--mist-400); }
+.hud-card__name { font-size: var(--fs-14); color: var(--paper); }
+.hud-place { display: flex; flex-direction: column; gap: 8px; }
+.hud-place__info { color: var(--mist-300); min-height: 1.4em; }
+.hud-place__info.is-bad { color: var(--ember); }
+.hud-place__bar { display: flex; gap: var(--gap); }
+.hud-place__bar .k-btn { flex: 1 1 0; min-height: 56px; }
+/* five chips must fit one line at 360 CSS px (15.2) */
+.hud-chips { width: 100%; }
+.hud-chips .k-chip { flex: 0 1 auto; min-width: 0; padding: 0 7px; gap: 4px; }
+.hud-chips .k-chip__text { overflow: hidden; text-overflow: clip; }
+@media (max-width: 400px) { .hud-chips { gap: 4px; } .hud-chips .k-chip { padding: 0 5px; font-size: var(--fs-12); } .hud-chips .k-icon { width: 15px !important; height: 15px !important; } }

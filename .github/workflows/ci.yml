@@ -1,0 +1,38 @@
+name: CI
+on:
+  push:
+    branches: [main, 'claude/**']
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - name: Bundle size (JS gzip total <= 450 KB)
+        run: |
+          total=0
+          for f in dist/assets/*.js; do total=$((total + $(gzip -c "$f" | wc -c))); done
+          echo "gzip JS total: $total bytes"
+          test "$total" -le 460800
+      # Playwright is never a dependency in package.json (ARCHITECTURE 20).
+      - run: npm i --no-save playwright && npx playwright install --with-deps chromium
+      - run: npm run e2e
+      - run: npm run shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: artifacts/shots
+          if-no-files-found: ignore

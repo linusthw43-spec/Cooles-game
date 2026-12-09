@@ -1,0 +1,13 @@
+{
+  "name": "AFTERLIGHT",
+  "short_name": "AFTERLIGHT",
+  "description": "Hol eine verloschene Stadt Licht für Licht zurück.",
+  "lang": "de",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#080C16",
+  "theme_color": "#080C16",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
