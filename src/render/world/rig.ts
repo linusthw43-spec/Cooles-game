@@ -25,7 +25,7 @@ interface Key extends Look { t: number }
 
 const NIGHT: Omit<Look, 'night'> = {
   sun: [0.060, 0.085, 0.150], sky: [0.030, 0.043, 0.075], ground: [0.012, 0.015, 0.026], fog: srgb(0x1b1832),
-  zenith: srgb(0x05070d), horizon: srgb(0x172240), exposure: 1.3, emissive: 2.0, desat: 0.9, haze: 0.0045, stars: 1,
+  zenith: srgb(0x070a16), horizon: srgb(0x26335e), exposure: 1.3, emissive: 2.0, desat: 0.9, haze: 0.0045, stars: 1,
 };
 const DAY: Omit<Look, 'night'> = {
   sun: [1.05, 0.97, 0.84], sky: [0.36, 0.40, 0.48], ground: [0.20, 0.19, 0.18], fog: srgb(0x5c5682),
@@ -82,7 +82,12 @@ export function lookAt(tick: number, out: Look): Look {
   return mixLook(a, b, k * k * (3 - 2 * k), out);
 }
 
-/** Direction TOWARDS the directional light: the sun from east over south to west by day, the moon at night. x east, z south. */
+/**
+ * Direction TOWARDS the directional light (x east, z south). The arc is turned 40 degrees against the compass so that
+ * shadows never hide behind the buildings in the default view (camera in the south, looking north): the morning sun
+ * comes from the south-east, the midday sun from the south-west (shadows fall to the right), the evening sun from the
+ * north-west (long shadows towards the viewer, back-lit skyline). The moon stays high in the north-west.
+ */
 export function sunDirection(tick: number, out: { x: number; y: number; z: number }): { x: number; y: number; z: number } {
   const t = ((tick % DAY_TICKS) + DAY_TICKS) % DAY_TICKS;
   const dayLen = DAY_TICKS - SUN_RISE_TICK + SUN_SET_TICK;
@@ -90,16 +95,16 @@ export function sunDirection(tick: number, out: { x: number; y: number; z: numbe
   let az: number, el: number;
   if (isDay) {
     const f = ((t - SUN_RISE_TICK + DAY_TICKS) % DAY_TICKS) / dayLen;
-    az = f * Math.PI;                                               // 0 east .. pi west
-    el = (14 + 44 * Math.sin(f * Math.PI)) * (Math.PI / 180);
+    az = (40 / 180 + f) * Math.PI;
+    el = (16 + 38 * Math.sin(f * Math.PI)) * (Math.PI / 180);
   } else {
     const f = (t - SUN_SET_TICK) / (SUN_RISE_TICK - SUN_SET_TICK);
-    az = Math.PI * (0.62 + 0.5 * f);
-    el = (48 + 10 * Math.sin(f * Math.PI)) * (Math.PI / 180);
+    az = Math.PI * (1.12 + 0.3 * f);
+    el = (46 + 10 * Math.sin(f * Math.PI)) * (Math.PI / 180);
   }
   out.x = Math.cos(az) * Math.cos(el);
   out.y = Math.sin(el);
-  out.z = Math.sin(az) * Math.cos(el) * 0.85 + 0.2 * Math.cos(el);
+  out.z = Math.sin(az) * Math.cos(el) * 0.8;
   const n = Math.hypot(out.x, out.y, out.z);
   out.x /= n; out.y /= n; out.z /= n;
   return out;

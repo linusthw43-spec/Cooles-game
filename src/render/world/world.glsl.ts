@@ -45,29 +45,39 @@ void main() {
   float disc = smoothstep(0.99950, 0.99972, md);
   float halo = pow(md, 600.0) * 0.5 + pow(md, 40.0) * 0.12;
   vec3 discColor = mix(vec3(1.0, 0.93, 0.8), vec3(0.72, 0.8, 1.0), uNight);
-  float veil = 1.0 - 0.75 * uSkyFx.y * uDaemmer;
-  col += discColor * (disc * 1.6 * veil + halo * (0.35 + 0.65 * veil)) * mix(1.4, 0.55, uNight);
-  // the Kranz: a faint dashed ring across the sky
+  float veilK = uSkyFx.y * uDaemmer;
+  float open = 1.0 - 0.75 * veilK;
+  col += discColor * (disc * 1.6 * open + halo * (0.35 + 0.65 * open)) * mix(1.4, 0.55, uNight);
+  // the Daemmer ceiling: slow violet billows, thicker towards the horizon, back-lit where the moon or the sun stands
+  float v = 0.0;
+  if (veilK > 0.003) {
+    vec2 cp = d.xz / (0.25 + max(up, 0.0));
+    float n = texture(uNoise, cp * 0.19 + vec2(uTime * 0.0016, -uTime * 0.0011)).b;
+    float n2 = texture(uNoise, cp * 0.52 - vec2(uTime * 0.0027, uTime * 0.0006)).g;
+    float cloud = smoothstep(0.25, 0.85, n * 0.7 + n2 * 0.45);
+    float band = mix(0.95, 0.5, smoothstep(0.0, 0.7, up));
+    v = clamp(band * (0.5 + 0.5 * cloud), 0.0, 1.0) * veilK;
+    vec3 veilCol = uFogColor * (0.5 + 1.1 * cloud);
+    vec3 glow = mix(uSunColor * 0.4, vec3(0.2, 0.25, 0.44), uNight);
+    veilCol += glow * (pow(md, 5.0) * 0.9 + pow(md, 60.0) * 1.2) * (1.15 - cloud);
+    col = mix(col, veilCol, v);
+  }
+  // the Kranz: a faint dashed ring across the sky, glimpsed through the veil
   vec3 kn = normalize(vec3(0.22, 0.52, -0.83));
   float kd = abs(dot(d, kn));
-  float along = atan(dot(d, cross(kn, vec3(0.0, 1.0, 0.0))), dot(d, cross(kn, cross(kn, vec3(0.0, 1.0, 0.0)))));
-  float dash = step(0.42, fract(along * 14.0));
-  col += vec3(0.71, 0.96, 0.97) * (1.0 - smoothstep(0.0012, 0.0045, kd)) * dash * uSkyFx.z * smoothstep(0.02, 0.2, up);
-  // the Daemmer ceiling: a slow violet veil that thickens towards the horizon
-  float veilK = uSkyFx.y * uDaemmer;
-  if (veilK > 0.003) {
-    vec2 cp = d.xz / (0.3 + max(up, 0.0)) * 0.55;
-    float n = texture(uNoise, cp * 0.35 + vec2(uTime * 0.0023, -uTime * 0.0017)).b;
-    float n2 = texture(uNoise, cp * 0.9 - vec2(uTime * 0.004, 0.0)).g;
-    float band = mix(0.9, 0.35, smoothstep(0.0, 0.6, up));
-    float v = clamp(band * (0.45 + 0.8 * n * n2 * 2.0), 0.0, 1.0) * veilK;
-    col = mix(col, uFogColor * (0.7 + 0.8 * n), v);
-  }
-  // 03:12: a lamp blinks in the east
-  vec3 lampDir = normalize(vec3(1.0, 0.045, 0.16));
-  col += vec3(1.0, 0.86, 0.62) * pow(max(dot(d, lampDir), 0.0), 9000.0) * uSkyFx.w * 3.0;
+  vec3 ka = normalize(cross(kn, vec3(0.0, 1.0, 0.0)));
+  float along = atan(dot(d, ka), dot(d, cross(kn, ka)));
+  float dash = smoothstep(0.36, 0.42, abs(fract(along * 11.0) - 0.5) * 2.0);
+  float ring = (1.0 - smoothstep(0.0010, 0.0040, kd)) * dash + (1.0 - smoothstep(0.0, 0.03, kd)) * 0.06;
+  col += vec3(0.71, 0.96, 0.97) * ring * uSkyFx.z * (1.0 - 0.55 * v) * smoothstep(0.015, 0.12, up);
+  // a luminous band where the fog sea meets the sky
+  col += uHorizon * 0.55 * exp(-max(up, 0.0) * 11.0);
   // below the horizon the sky meets the haze of the ground
-  col = mix(uFogColor, col, smoothstep(-0.03, 0.1, up));
+  col = mix(uFogColor, col, smoothstep(-0.03, 0.06, up));
+  // 03:12: a lamp blinks in the east, low over the fog
+  vec3 lampDir = normalize(vec3(1.0, 0.085, 0.16));
+  float ld = max(dot(d, lampDir), 0.0);
+  col += vec3(1.0, 0.86, 0.62) * (pow(ld, 60000.0) * 4.0 + pow(ld, 2500.0) * 0.35) * uSkyFx.w;
   outColor = vec4(al_output(col, gl_FragCoord.xy), 1.0);
 }`;
 
@@ -177,32 +187,39 @@ void main() {
     albedo = mix(albedo, vec3(l) * 1.5 + 0.035, 0.85);
   }
 
-  // ---- light
+  // ---- light: the pool of the network (three plateaus that follow the light levels) plus hot spots at its sources
   float L = soft.b * 3.0;
-  float pool = smoothstep(0.0, 1.0, L) * 0.2 + smoothstep(0.8, 2.0, L) * 0.3 + smoothstep(2.0, 3.0, L) * 0.4;
+  float pool = smoothstep(0.1, 1.0, L) * 0.15 + smoothstep(1.0, 2.0, L) * 0.21 + smoothstep(2.0, 3.0, L) * 0.3;
   vec3 warmColor = mix(vec3(1.0, 0.56, 0.24), uAccent, 0.3);
   float dim = 1.0 - 0.55 * uDim;
-  vec3 warm = warmColor * pool * mix(0.07, 1.25, uNight) * dim;
   float awake = smoothstep(0.05, 0.3, lf.r);
-  warm += vec3(1.0, 0.66, 0.36) * soft.g * (1.0 - 0.5 * soft.r) * 0.4 * mix(0.1, 1.0, uNight) * awake * (1.0 - 0.75 * uDim);
+  float hot = soft.g * (1.0 - 0.45 * soft.r);
+  vec3 warm = warmColor * pool * mix(0.07, 1.0, uNight) * dim;
+  warm += mix(warmColor, vec3(1.0, 0.72, 0.42), 0.5) * (hot * hot * 1.5 + hot * 0.3) * mix(0.05, 1.0, uNight) * awake * (1.0 - 0.75 * uDim);
+  // heightfield shadows: an exact walk through the next uShadowTaps cells towards the sun (no holes, no noise)
   float shadow = 1.0;
   if (uShadowTaps > 0 && inMap) {
     float tanEl = uSunDir.y / max(length(uSunDir.xz), 0.05);
-    vec2 dirXZ = normalize(uSunDir.xz + vec2(1e-5));
-    float stepLen = 5.6 / float(uShadowTaps);
-    float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));   // interleaved gradient noise: no speckle
+    vec2 dir = normalize(uSunDir.xz + vec2(1e-5));
+    dir = sign(dir) * max(abs(dir), vec2(1e-4));
+    vec2 stp = sign(dir);
+    vec2 tDelta = abs(1.0 / dir);
+    vec2 tMax = (cid + max(stp, 0.0) - xz) / dir;
+    vec2 cp = cid;
+    float reach = float(uShadowTaps) * 1.05 + 0.5;
     float occ = 0.0;
     for (int i = 0; i < 8; i++) {
       if (i >= uShadowTaps) break;
-      float s = (float(i) + 0.25 + jitter * 0.75) * stepLen;
-      vec2 p = xz + dirXZ * s;
-      float top = texture(uCellTex, (floor(p) + 0.5) * uInvMap).g * 16.0;
-      float need = s * tanEl;
-      occ = max(occ, smoothstep(need - 0.1, need + 0.5, top) * (1.0 - s / 6.4));
+      float sIn;
+      if (tMax.x < tMax.y) { sIn = tMax.x; tMax.x += tDelta.x; cp.x += stp.x; }
+      else { sIn = tMax.y; tMax.y += tDelta.y; cp.y += stp.y; }
+      float top = texture(uCellTex, (cp + 0.5) * uInvMap).g * 16.0;
+      float need = sIn * tanEl;
+      occ = max(occ, smoothstep(need, need + 0.5, top) * clamp(1.0 - sIn / reach, 0.0, 1.0));
     }
-    shadow = 1.0 - 0.85 * occ;
+    shadow = 1.0 - 0.88 * occ;
   }
-  float ao = 1.0 - 0.55 * soft.r;
+  float ao = 1.0 - 0.6 * soft.r;
   vec3 light = (uSkyColor + uSunColor * max(uSunDir.y, 0.0) * shadow + warm) * ao;
   // lamp light falls on stone, not on paint: the warm term sees a greyer albedo so that the pool stays amber
   vec3 stone = mix(albedo, vec3(dot(albedo, vec3(0.3, 0.6, 0.1))) * vec3(1.08, 1.0, 0.9), 0.7);
@@ -271,8 +288,8 @@ void main() {
     vec2 g = min(cuv, 1.0 - cuv);
     float line = 1.0 - smoothstep(0.0, aa + 0.012, min(g.x, g.y));
     vec2 fc = uFootRect.xy + uFootRect.zw * 0.5;
-    float nearFoot = 1.0 - smoothstep(4.0, 11.0, length(xz - fc));
-    c += CYAN * line * uGrid.x * (0.05 + 0.3 * nearFoot) * lf.g * detailK * (terrain == 3 ? 0.3 : 1.0);
+    float nearFoot = 1.0 - smoothstep(2.5, 9.0, length(xz - fc));
+    c += CYAN * line * uGrid.x * (0.035 + mix(0.3, 0.16, uNight) * nearFoot) * lf.g * detailK * (terrain == 3 ? 0.3 : 1.0);
   }
   if (uFoot.x > 0.5) {
     vec2 r = xz - uFootRect.xy;
@@ -422,18 +439,26 @@ void main() {
   vec4 lf = vec4(0.0);
   float pool = 0.0;                                         // blurred light level / 3
   if (inMap) { lf = texture(uLightTex, p * uInvMap); pool = texture(uSoftTex, p * uInvMap).b; }
+  float unseen = 1.0 - lf.g;
   float edge = mix(0.2, 0.34, uPressure);                   // under pressure the fog leans into the Zwielicht
   float dens = 1.0 - smoothstep(edge - 0.19, edge, pool);
-  float n = texture(uNoise, xz * 0.05 * uSheet.y + vec2(-t * 0.019, t * 0.015) + warp * 0.015).b;
+  vec2 nuv = xz * 0.036 * uSheet.y + vec2(-t * 0.019, t * 0.015) + warp * 0.015;
+  float n = texture(uNoise, nuv).b;
   float wisp = smoothstep(0.3, 0.8, n * 0.8 + w1.b * 0.3);
-  float body = mix(0.16, 1.0, wisp);
-  float a = max(dens, 1.0 - lf.g) * body * uSheet.w * mix(0.7, 1.0, uPressure) * mix(0.8, 1.0, uNight) * uDaemmer;
+  // what was revealed once stays readable: only wisps drift over it; the unknown is a closed sea
+  float cover = max(unseen, dens * mix(0.36, 0.6, uPressure));
+  float body = mix(mix(0.1, 1.0, wisp), 0.72 + 0.28 * wisp, unseen);
+  float a = cover * body * uSheet.w * mix(0.8, 1.0, uPressure) * uDaemmer;
   float d = length(vWorld - uCamPos);
   a *= smoothstep(1.0, 5.0, d);
   if (a < 0.004) discard;
-  vec3 col = uFogColor * (0.5 + 0.6 * n + 0.35 * w1.a) + uSunColor * 0.03 * wisp;
-  float lit = smoothstep(0.0, 0.2, pool);                 // the fog glows where it meets the light
-  col += mix(vec3(1.0, 0.62, 0.32), uAccent, 0.3) * lit * 0.09 * mix(0.1, 1.0, uNight) * (1.0 - 0.6 * uDim);
+  // billows: the noise read as a height field and lit from the sun (or the moon)
+  float ns = texture(uNoise, nuv + uSunDir.xz * 0.014).b;
+  float slope = clamp((n - ns) * 4.0, -1.0, 1.0);
+  vec3 col = uFogColor * (0.62 + 0.5 * n + 0.1 * w1.a) * (1.0 - 0.3 * max(-slope, 0.0));
+  col += (uSunColor * 0.2 + uSkyColor * 0.12) * max(slope, 0.0) * (0.4 + 0.6 * wisp);
+  float lit = smoothstep(0.0, 0.3, pool) * (1.0 - unseen);  // the fog glows where it leans into the light
+  col += mix(vec3(1.0, 0.62, 0.32), uAccent, 0.3) * lit * 0.06 * uSheet.w * mix(0.1, 1.0, uNight) * (1.0 - 0.6 * uDim);
   col += uAccent * lf.a * 0.5;
   float haze = 1.0 - exp(-d * uFogParams.w);
   col = mix(col, uFogColor, haze * 0.6);
@@ -494,6 +519,7 @@ uniform vec2 uTexel;       // texel size of uTex
 uniform vec2 uDir;
 uniform int uMode;         // 0 bright pass + downsample, 1 blur, 2 composite
 uniform float uStrength;
+uniform float uThreshold;
 in vec2 vUv;
 out vec4 outColor;
 void main() {
@@ -501,7 +527,7 @@ void main() {
     vec3 c = (texture(uTex, vUv + uTexel * vec2(-0.5, -0.5)).rgb + texture(uTex, vUv + uTexel * vec2(0.5, -0.5)).rgb
             + texture(uTex, vUv + uTexel * vec2(-0.5, 0.5)).rgb + texture(uTex, vUv + uTexel * vec2(0.5, 0.5)).rgb) * 0.25;
     float m = max(c.r, max(c.g, c.b));
-    outColor = vec4(c * smoothstep(0.6, 0.95, m), 1.0);
+    outColor = vec4(c * smoothstep(uThreshold, uThreshold + 0.3, m), 1.0);
   } else if (uMode == 1) {
     vec2 o1 = uDir * uTexel * 1.3846;
     vec2 o2 = uDir * uTexel * 3.2308;

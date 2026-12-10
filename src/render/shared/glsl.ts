@@ -53,7 +53,8 @@ vec3 al_emissive(vec3 color, float strength, vec4 lf) {
   return color * strength * awake * uEmissiveBoost * (1.0 - 0.75 * uDim);
 }
 // What the Daemmer does to a colour: unlit places lose saturation and sink into ground-hugging fog, unexplored places
-// are swallowed, distance fades into haze. With uDaemmer = 0 (an ending removed it) unlit places are simply dark.
+// are swallowed (only what rises above the fog stays as a silhouette), distance fades into haze. With uDaemmer = 0
+// (an ending removed it) unlit places are simply dark.
 vec3 al_daemmer(vec3 color, vec3 worldPos, vec4 lf) {
   float unlit = 1.0 - smoothstep(0.06, 0.42, lf.r);
   float seen = lf.g;
@@ -61,12 +62,12 @@ vec3 al_daemmer(vec3 color, vec3 worldPos, vec4 lf) {
   float luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
   vec3 grey = vec3(luma) * mix(vec3(1.0), vec3(0.88, 0.92, 1.08), uDaemmer);
   vec3 c = mix(color, grey, clamp(unlit * uDesat, 0.0, 1.0));
-  c *= 1.0 - unlit * mix(0.62, 0.3, uDaemmer);
-  c *= mix(0.3, 1.0, seen);
+  c *= 1.0 - unlit * mix(0.62, 0.34, uDaemmer);
   float hug = exp(-h * uFogParams.x);
   float fog = unlit * hug * mix(uFogParams.y, uFogParams.z, uPressure);
-  fog = max(fog, (1.0 - seen) * hug * 0.55);
   c = mix(c, uFogColor, clamp(fog, 0.0, 1.0) * uDaemmer);
+  vec3 unknown = mix(vec3(luma) * 0.05, uFogColor * 0.5, uDaemmer);
+  c = mix(c, unknown, (1.0 - seen) * (0.72 + 0.28 * hug));
   float dist = length(worldPos - uCamPos);
   float haze = 1.0 - exp(-dist * uFogParams.w);
   c = mix(c, uFogColor, clamp(haze, 0.0, 1.0) * (0.3 + 0.7 * unlit));

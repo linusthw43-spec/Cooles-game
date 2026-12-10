@@ -23,7 +23,8 @@ export const LIFT_PX = 0.59 * 96;
 export const HANDLE_RADIUS = 34;                    // CSS px: a 68 px handle (at least 64)
 const HANDLE_SLOP = 10;
 const SWEEP_FLUSH_MS = 100;
-const ATTRACT_PITCH = (13 * Math.PI) / 180;
+/** Attract view: a low eye, so that the fog sea, the horizon and the sky share the picture (a third of a portrait screen is sky). */
+const attractPitch = (aspect: number): number => ((aspect < 1 ? 9 : 7) * Math.PI) / 180;
 
 type PlaceCell = { x: number; y: number; rot: Rot; check: PlacementCheck };
 interface Placing {
@@ -77,7 +78,7 @@ export function createControls(env: ControlsEnv): Controls {
   let rect = { left: 0, top: 0, width: 1, height: 1 };
   let pitchGoal: number | null = null;
   let pitchBlend = 0;                                // 0 = zoom-coupled, 1 = override
-  let pitchValue = ATTRACT_PITCH;
+  let pitchValue = attractPitch(1);
   let attract = false;
   const locked = { value: false };
   let fly: { from: CameraState; to: CameraState; t: number; ms: number; done: () => void } | null = null;
@@ -204,6 +205,7 @@ export function createControls(env: ControlsEnv): Controls {
     const c = pickCell(rayAt(clientX, clientY), buildings.topHeightAt);
     if (!c) return null;
     const { x, y } = c;
+    // CONTRACT-GAP: megaproject and wonder sites are picked through derived.world.sites (no dedicated site index in the view)
     for (const s of view.derived.world.sites) {
       if ((s.kind !== 'megaproject' && s.kind !== 'wunder') || !s.ref) continue;
       if (x >= s.rect.x && y >= s.rect.y && x < s.rect.x + s.rect.w && y < s.rect.y + s.rect.h) return { k: 'megaproject', id: s.ref as MegaprojectId };
@@ -407,6 +409,9 @@ export function createControls(env: ControlsEnv): Controls {
     const r = canvas.getBoundingClientRect();
     rect = { left: r.left, top: r.top, width: Math.max(1, r.width), height: Math.max(1, r.height) };
   };
+  // the time the input happened, not the time the handler ran: a busy main thread must not turn a tap into a long-press
+  // CONTRACT-GAP: gesture timing uses event.timeStamp, not arrival time, so taps survive main-thread jank
+  const stamp = (ev: Event): number => (ev.timeStamp > 0 ? ev.timeStamp : performance.now());
   function onDown(ev: PointerEvent): void {
     try { canvas.setPointerCapture(ev.pointerId); } catch { /* synthetic pointers cannot be captured */ }
     readRect();
@@ -414,11 +419,11 @@ export function createControls(env: ControlsEnv): Controls {
     rig.stop();
     env.onUserInput();
     if (ev.pointerType === 'mouse' && ev.button !== 0) ev.preventDefault();
-    handle(rec.down(ev.pointerId, ev.clientX, ev.clientY, performance.now(), { mouse: ev.pointerType === 'mouse', button: ev.button }));
+    handle(rec.down(ev.pointerId, ev.clientX, ev.clientY, stamp(ev), { mouse: ev.pointerType === 'mouse', button: ev.button }));
   }
-  function onMove(ev: PointerEvent): void { if (rec.active) handle(rec.move(ev.pointerId, ev.clientX, ev.clientY, performance.now())); }
-  function onUp(ev: PointerEvent): void { handle(rec.up(ev.pointerId, ev.clientX, ev.clientY, performance.now())); }
-  function onCancel(ev: PointerEvent): void { handle(rec.cancel(ev.pointerId, performance.now())); }
+  function onMove(ev: PointerEvent): void { if (rec.active) handle(rec.move(ev.pointerId, ev.clientX, ev.clientY, stamp(ev))); }
+  function onUp(ev: PointerEvent): void { handle(rec.up(ev.pointerId, ev.clientX, ev.clientY, stamp(ev))); }
+  function onCancel(ev: PointerEvent): void { handle(rec.cancel(ev.pointerId, stamp(ev))); }
   function onWheel(ev: WheelEvent): void {
     ev.preventDefault();
     if (locked.value) return;
@@ -543,6 +548,7 @@ export function createControls(env: ControlsEnv): Controls {
       const aspect = cssW / Math.max(1, cssH);
       camera.aspect = aspect;
       // 30 degrees across the shorter side of the screen; a portrait phone would otherwise see a 13 degree sliver
+      // CONTRACT-GAP: 30 degree FOV is applied across the shorter side (up to 50 degrees vertical in portrait)
       camera.fov = aspect >= 1 ? FOV_DEG : Math.min(50, (2 * Math.atan(Math.tan((FOV_DEG * Math.PI) / 360) / aspect) * 180) / Math.PI);
       camera.updateProjectionMatrix();
       readRect();
@@ -559,7 +565,7 @@ export function createControls(env: ControlsEnv): Controls {
       finishFly();
       refreshBounds();
       const c = beaconCentre();
-      if (game.mode === 'attract') { rig.set({ tx: c.x, tz: c.z + 3, distance: 40, yaw: 0.6 }); api.setPitch(ATTRACT_PITCH, true); }
+      if (game.mode === 'attract') { rig.set({ tx: c.x, tz: c.z + 3, distance: 40, yaw: 0.6 }); api.setPitch(attractPitch(camera.aspect), true); }
       else { rig.set({ tx: c.x, tz: c.z, distance: 34, yaw: 0 }); api.setPitch(null, true); }
       applyCamera();
     },
@@ -573,6 +579,7 @@ export function createControls(env: ControlsEnv): Controls {
       now = nowMs;
       rec.rotationLock = game.settings.rotationLock;
       if (placing && placing.mode !== game.settings.placementMode) { placing.mode = game.settings.placementMode; placing.lock = false; }
+      if (attract && pitchGoal !== null && !locked.value) pitchValue = attractPitch(camera.aspect);
       // pitch override blend
       const goal = pitchGoal === null ? 0 : 1;
       if (pitchBlend !== goal) pitchBlend = env.test ? goal : clamp(pitchBlend + Math.sign(goal - pitchBlend) * dtSec * 0.8, 0, 1);

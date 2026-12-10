@@ -70,9 +70,9 @@ export function createGround(shared: SharedUniforms, aux: THREE.Texture, soft: T
     uTerrainColor: { value: [ALBEDO.voidGround, ALBEDO.lot, ALBEDO.street, ALBEDO.water, ALBEDO.plaza, ALBEDO.rubble].map((h) => new THREE.Color().setHex(h, THREE.LinearSRGBColorSpace)) },   // ALBEDO values are linear
     uDistrictTint: { value: Array.from({ length: 8 }, () => new THREE.Color(0.416, 0.416, 0.416)) },
     uDistrictElev: { value: [0, 0, 0, 0, 0, 0, 0, 0] },
-    uRingA: { value: new THREE.Vector4() }, uRingB: { value: new THREE.Vector4() }, uSelRect: { value: new THREE.Vector4() }, uSel: { value: 0 },
-    uFootRect: { value: new THREE.Vector4() }, uFoot: { value: new THREE.Vector3() }, uGrid: { value: new THREE.Vector2() },
-    uOverlay: { value: 0 }, uShadowTaps: { value: 0 }, uSpark: { value: new THREE.Vector4(0, 0, 0, 1) }, uWave: { value: new THREE.Vector4() },
+    uRingA: { value: new THREE.Vector4(0, 0, 0, 0) }, uRingB: { value: new THREE.Vector4(0, 0, 0, 0) }, uSelRect: { value: new THREE.Vector4(0, 0, 0, 0) }, uSel: { value: 0 },
+    uFootRect: { value: new THREE.Vector4(0, 0, 0, 0) }, uFoot: { value: new THREE.Vector3() }, uGrid: { value: new THREE.Vector2() },
+    uOverlay: { value: 0 }, uShadowTaps: { value: 0 }, uSpark: { value: new THREE.Vector4(0, 0, 0, 1) }, uWave: { value: new THREE.Vector4(0, 0, 0, 0) },   // mind the default w = 1 of Vector4
   };
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-FAR, 0, -FAR, MAP_W + FAR, 0, -FAR, MAP_W + FAR, 0, MAP_H + FAR, -FAR, 0, MAP_H + FAR]), 3));
@@ -197,7 +197,7 @@ export function createOverlayBatch(): OverlayBatch {
   for (const a of [pos, uv, style, color]) a.setUsage(THREE.DynamicDrawUsage);
   geo.setAttribute('position', pos); geo.setAttribute('uv', uv); geo.setAttribute('aStyle', style); geo.setAttribute('aColor', color);
   geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 2);
-  const mat = raw(OVERLAY_VERT, OVERLAY_FRAG, {}, { transparent: true, depthTest: false, depthWrite: false });
+  const mat = raw(OVERLAY_VERT, OVERLAY_FRAG, {}, { transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide });
   const mesh = still(new THREE.Mesh(geo, mat), RENDER_ORDER.overlay + 1);
   mesh.visible = false;
   let n = 0, w = 1, h = 1;
@@ -242,7 +242,7 @@ export function createOverlayBatch(): OverlayBatch {
 }
 
 // ------------------------------------------------------------------------------------------------ post (high preset)
-export interface Post { render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera): void; setSize(w: number, h: number): void; compile(renderer: THREE.WebGLRenderer): void; dispose(): void }
+export interface Post { /** Bloom follows the night: by day only real light sources may bleed. */ setNight(night: number): void; render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera): void; setSize(w: number, h: number): void; compile(renderer: THREE.WebGLRenderer): void; dispose(): void }
 export function createPost(): Post {
   const opts = { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, format: THREE.RGBAFormat, type: THREE.UnsignedByteType, colorSpace: THREE.NoColorSpace, generateMipmaps: false, stencilBuffer: false } as const;
   const sceneRt = new THREE.WebGLRenderTarget(2, 2, { ...opts, depthBuffer: true });
@@ -250,7 +250,7 @@ export function createPost(): Post {
   const halfB = new THREE.WebGLRenderTarget(1, 1, { ...opts, depthBuffer: false });
   const uniforms = {
     uTex: { value: sceneRt.texture as THREE.Texture }, uBloom: { value: halfA.texture as THREE.Texture }, uTexel: { value: new THREE.Vector2() },
-    uDir: { value: new THREE.Vector2(1, 0) }, uMode: { value: 0 }, uStrength: { value: 0.85 },
+    uDir: { value: new THREE.Vector2(1, 0) }, uMode: { value: 0 }, uStrength: { value: 0.85 }, uThreshold: { value: 0.6 },
   };
   const geo = fullscreenTriangle();
   const mat = raw(POST_VERT, POST_FRAG, uniforms, { depthTest: false, depthWrite: false });
@@ -262,19 +262,22 @@ export function createPost(): Post {
   function pass(renderer: THREE.WebGLRenderer, mode: number, src: THREE.WebGLRenderTarget, dst: THREE.WebGLRenderTarget | null, dx: number, dy: number): void {
     uniforms.uMode.value = mode;
     uniforms.uTex.value = src.texture;
+    if (mode !== 2) uniforms.uBloom.value = src.texture;          // never leave the target of this pass bound as an input
     uniforms.uTexel.value.set(1 / src.width, 1 / src.height);
     uniforms.uDir.value.set(dx, dy);
+    if (mode === 2) uniforms.uBloom.value = halfA.texture;
     renderer.setRenderTarget(dst);
     renderer.render(scene, cam);
   }
   return {
+    // CONTRACT-GAP: no shared emissive mask in alpha; bloom uses a luminance threshold that follows night01
+    setNight(night) { uniforms.uStrength.value = 0.3 + 0.55 * night; uniforms.uThreshold.value = 0.8 - 0.2 * night; },
     render(renderer, world, camera) {
       renderer.setRenderTarget(sceneRt);
       renderer.render(world, camera);
       pass(renderer, 0, sceneRt, halfA, 0, 0);
       pass(renderer, 1, halfA, halfB, 1, 0);
       pass(renderer, 1, halfB, halfA, 0, 1);
-      uniforms.uBloom.value = halfA.texture;
       pass(renderer, 2, sceneRt, null, 0, 0);
     },
     setSize(w, h) {

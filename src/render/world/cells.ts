@@ -14,6 +14,8 @@ export interface CellInput {
   kerzeDistricts: readonly boolean[];            // by district value (index + 1)
   height: Float32Array;                          // top height per cell, world units
   glow: Uint8Array;                              // 0..255: how much a building on this cell lights its surroundings
+  /** Active light sources (cell coordinates of the centre, bright radius in cells, 0..1 strength): hot spots of the pool. */
+  sources?: readonly { x: number; y: number; radius: number; strength: number }[];
 }
 
 export class CellData {
@@ -21,7 +23,7 @@ export class CellData {
   readonly cell: Uint8Array;
   /** Private, nearest: R street neighbours (1 N, 2 E, 4 S, 8 W), G water neighbours (same bits; for water cells: land neighbours), B per-cell random, A height step to the south-east (unused bits 255). */
   readonly aux = new Uint8Array(N * 4);
-  /** Private, linear: R contact darkening, G blurred building glow, B soft light pool, A overlay value. */
+  /** Private, linear: R contact darkening, G warm local light (building glow and the hot spots of light sources), B soft light pool, A overlay value. */
   readonly soft = new Uint8Array(N * 4);
   private readonly a = new Float32Array(N);
   private readonly b = new Float32Array(N);
@@ -61,12 +63,22 @@ export class CellData {
     }
     // contact darkening and glow: blurred masks
     const a = this.a, b = this.b, soft = this.soft;
-    for (let i = 0; i < N; i++) a[i] = Math.min(1, height[i]! / 2.5);
+    for (let i = 0; i < N; i++) a[i] = Math.min(1, height[i]! / 1.2);
     blur(a, b);
-    for (let i = 0; i < N; i++) soft[i * 4] = Math.round(Math.min(1, a[i]!) * 255);
+    for (let i = 0; i < N; i++) soft[i * 4] = Math.round(Math.min(1, a[i]! * 1.5) * 255);
     for (let i = 0; i < N; i++) a[i] = glow[i]! / 255;
     blur(a, b); blur(a, b);
-    for (let i = 0; i < N; i++) soft[i * 4 + 1] = Math.round(Math.min(1, a[i]! * 1.6) * 255);
+    for (let i = 0; i < N; i++) a[i] = Math.min(1, a[i]! * 1.6) * 0.5;
+    for (const s of inp.sources ?? []) {
+      const sigma = 0.9 + s.radius * 0.38, reach = Math.ceil(sigma * 2.6);
+      const x0 = Math.max(0, Math.floor(s.x - reach)), x1 = Math.min(MAP_W - 1, Math.ceil(s.x + reach));
+      const y0 = Math.max(0, Math.floor(s.y - reach)), y1 = Math.min(MAP_H - 1, Math.ceil(s.y + reach));
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+        const dx = x + 0.5 - s.x, dy = y + 0.5 - s.y;
+        a[y * MAP_W + x]! += s.strength * 0.8 * Math.exp(-(dx * dx + dy * dy) / (2 * sigma * sigma));
+      }
+    }
+    for (let i = 0; i < N; i++) soft[i * 4 + 1] = Math.round(Math.min(1, a[i]!) * 255);
   }
 
   setSoftLight(light: Uint8Array): void {

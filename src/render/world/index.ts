@@ -66,8 +66,7 @@ export async function createRendererCore(
   let lightVersion = -1;
   let waveOrigin: { x: number; y: number } | null = null;
   let cellsDirty = true;
-  let cellsAgainAt = Infinity;
-  let cellsAgainAt2 = Infinity;
+  let cellsAge = 1e9;                                            // frames since the cells were packed after a change
   let lastWorld: unknown = null;
   let timeSec = 0;
   let clockMs = 0;                                              // monotonic, advanced by frame dt (and wall time between frames for input)
@@ -191,6 +190,7 @@ export async function createRendererCore(
   const height = new Float32Array(N);
   const glow = new Uint8Array(N);
   const kerze: boolean[] = [];
+  const sources: { x: number; y: number; radius: number; strength: number }[] = [];
   function packCells(): void {
     const view = game.view;
     const world = view.derived.world;
@@ -217,7 +217,16 @@ export async function createRendererCore(
       const v = family === 'light' ? 255 : family === 'habitat' || family === 'civic' ? 170 : family === 'deco' || family === 'green' ? 70 : 115;
       for (let y = Math.max(0, r.y); y < Math.min(MAP_H, r.y + r.h); y++) for (let x = Math.max(0, r.x); x < Math.min(MAP_W, r.x + r.w); x++) glow[y * MAP_W + x] = v;
     }
-    cells.pack({ terrain: world.terrain, district: world.district, rubble, blass, kerzeDistricts: kerze, height, glow });
+    sources.length = 0;
+    for (const [id, src] of view.derived.light.source) {
+      if (src.mode !== 'voll' && src.mode !== 'gedimmt') continue;
+      const b = view.derived.buildingIndex.get(id);
+      const def = b ? view.content.buildings[b.type] : undefined;
+      if (!b || !def) continue;
+      const r = footprintRect(def.size, b.x, b.y, b.rot);
+      sources.push({ x: r.x + r.w / 2, y: r.y + r.h / 2, radius: Math.max(1, src.spec.bright, src.spec.core * 2), strength: src.mode === 'voll' ? 1 : 0.45 });
+    }
+    cells.pack({ terrain: world.terrain, district: world.district, rubble, blass, kerzeDistricts: kerze, height, glow, sources });
     uniforms.uCellTex.value.needsUpdate = true;
     auxTex.needsUpdate = true;
     softTex.needsUpdate = true;
@@ -230,6 +239,7 @@ export async function createRendererCore(
     DISTRICTS.forEach((id, i) => {
       const def = defs[id];
       if (!def) return;
+      // CONTRACT-GAP: DistrictDef.palette.ground has no defined relation to the terrain albedos; used as a half-strength hue hint only
       c.setHex(def.palette.ground);
       const luma = Math.max(1e-4, c.r * 0.2126 + c.g * 0.7152 + c.b * 0.0722);
       const k = 0.4167 / luma;
@@ -401,13 +411,15 @@ export async function createRendererCore(
     if (t1 >= b.until) finishBenchmark();
   }
   const benchRunning = (): boolean => bench !== null;
+  const isDisposed = (): boolean => disposed;
   async function resolveAuto(driveFrames: boolean): Promise<void> {
     const pending = runBenchmark();
     if (driveFrames) {
       // behind the boot screen nobody calls frame(): drive it here (timer fallback for hidden tabs, where rAF sleeps)
       const giveUp = performance.now() + BENCHMARK_MS + 1500;
       let last = performance.now();
-      while (benchRunning() && !disposed && performance.now() < giveUp) {
+      while (benchRunning() && performance.now() < giveUp) {
+        if (isDisposed()) break;
         await new Promise<void>((r) => {
           let fired = false;
           const go = (): void => { if (!fired) { fired = true; r(); } };
@@ -473,6 +485,7 @@ export async function createRendererCore(
     daemmerK = rc.epilogue() && !rc.epilogue()!.daemmer ? 0 : 1;
     for (const l of all) l.rebuild();
     waveOrigin = null;
+    lastWorld = null;
     syncLight(true);
     applyDistricts();
     packCells();
@@ -503,8 +516,7 @@ export async function createRendererCore(
   function onContextRestored(): void {
     contextLost = false;
     for (const tex of [uniforms.uLightTex.value, uniforms.uCellTex.value, auxTex, softTex, noiseTex, detailTex]) tex.needsUpdate = true;
-    if (post) { post.dispose(); post = null; }
-    applyQuality(false);
+    applyQuality(false);                                         // three re-creates the GL objects of the post targets on use
     for (const l of all) l.rebuild();
     syncLight(true);
     cellsDirty = true;
@@ -537,13 +549,15 @@ export async function createRendererCore(
 
     if (game.view.derived.light.version !== lightVersion) syncLight(false);
     if (lightField.step(dtSec)) uploadLight();
-    if (cellsDirty) { packCells(); cellsAgainAt = clockMs + 400; cellsAgainAt2 = clockMs + 1600; }
-    else if (clockMs >= cellsAgainAt) { cellsAgainAt = cellsAgainAt2; cellsAgainAt2 = Infinity; packCells(); }   // the buildings layer batches incrementally: pick up its heights
+    // the buildings layer batches incrementally (one chunk per frame): pick up its heights a few frames later as well
+    if (cellsDirty) { packCells(); cellsAge = 0; }
+    else if (cellsAge < 200) { cellsAge++; if (cellsAge === 2 || cellsAge === 24 || cellsAge === 96 || cellsAge === 200) packCells(); }
     if (overlayMode !== 'none' && overlayMode !== 'licht' && clockMs - overlayAt > 500) { overlayAt = clockMs; writeOverlay(); }
+    // CONTRACT-GAP: half-resolution fog on low would need a depth texture and a composite pass; low draws one cheaper full-resolution sheet
     fog.setSheets(rc.quality.fogSheets, daemmerK > 0.004);
 
     renderer.info.reset();
-    if (post) post.render(renderer, scene, camera);
+    if (post) { post.setNight(info.night01); post.render(renderer, scene, camera); }
     else { renderer.setRenderTarget(null); renderer.render(scene, camera); }
     stat = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles };
     if (bench) benchSample(t0);
@@ -557,6 +571,7 @@ export async function createRendererCore(
       if (realtime && dtMs > 0) {
         frameMs += (Math.min(dtMs, 250) - frameMs) * 0.08;
         // step 5 of the ladder: the renderer caps itself to 30 fps (Settings.fps = 30 is applied by the host loop)
+        // CONTRACT-GAP: the host loop only knows Settings.fps; the ladder 30 fps cap is enforced here by skipping frames
         if (ladder.fpsCap === 30 && game.settings.fps === 60) {
           skipAcc += dtMs;
           if (skipAcc < 1000 / 30 - 2) return;

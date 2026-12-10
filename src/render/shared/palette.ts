@@ -12,7 +12,7 @@ export const PALETTE = {
 
 /** Linear-ish world albedos. Lit wall albedo stays ≤ 0.35 so that windows are the light sources at night (14.1). */
 export const ALBEDO = {
-  lot: 0x2b3340, street: 0x1c222c, plaza: 0x3a4250, water: 0x0d2530, voidGround: 0x0a0d14, rubble: 0x34302c,
+  lot: 0x34342f, street: 0x1a1d23, plaza: 0x443d33, water: 0x0d2530, voidGround: 0x0a0d14, rubble: 0x2f2a25,
   wall: 0x4a525e, wallWarm: 0x574e44, roof: 0x30363f, metal: 0x3d4651, glass: 0x1a2a36, ruin: 0x2a2c30, green: 0x2f4a36,
 } as const;
 
