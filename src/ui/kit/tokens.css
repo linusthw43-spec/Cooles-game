@@ -1,4 +1,4 @@
-/* Visual tokens of ARCHITECTURE 15.3. render/shared/palette.ts carries the same values. */
+/* Visual tokens of ARCHITECTURE 15.3. render/shared/palette.ts and ui/kit/tokens.ts carry the same values. */
 :root {
   --ink-950: #05070D; --ink-900: #080C16; --ink-800: #0C1322; --ink-700: #121C30; --ink-600: #1A2740; --ink-500: #26375A;
   --indigo-400: #3A4E7E;
@@ -18,5 +18,8 @@
   --font-ki: ui-monospace, "Roboto Mono", monospace;
   --font-echo: "Noto Serif", serif;
   --t-press: 90ms; --t-panel: 180ms; --t-screen: 320ms;
-  --tap: 48px; --gap: 8px;
+  --tap: 48px; --tap-lg: 56px; --gap: 8px;
+  /* panel surfaces: opaque enough to read over the city without backdrop-filter (15.2) */
+  --panel: rgba(12, 19, 34, 0.94); --panel-solid: #0C1322; --raised: #121C30; --line: #26375A; --line-soft: rgba(38, 55, 90, 0.6);
+  --glow-amber: rgba(255, 179, 71, 0.38); --glow-cyan: rgba(69, 224, 232, 0.32);
 }
