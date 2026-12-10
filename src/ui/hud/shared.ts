@@ -103,6 +103,7 @@ export function ring(s: Scope, value: () => number, size = 44, tone: 'amber' | '
 }
 
 /** Timer line with remaining time and the Sofortbau (Funken) button. */
+// CONTRACT-GAP: build/rush and q.city.timer take one numeric id; ruins and landmark stages use -1 - ruinId (sim-city gap)
 export function timerBlock(s: Scope, hud: Hud, id: number, anchor?: UiAnchorId): HTMLElement {
   const q = hud.game.view.q;
   const bar = h('span.k-meter', { role: 'progressbar' }, h('span.k-meter__fill'));

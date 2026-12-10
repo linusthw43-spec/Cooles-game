@@ -9,6 +9,7 @@ import { suggestAccents, suggestName } from './model';
 import type { Hud } from './shared';
 import { fresh, reasonText } from './shared';
 
+// CONTRACT-GAP: content has no settlement name suggestions; they are authored as hud.prompt.name.s.<n>
 export const NAME_SUGGESTIONS = 16;
 const GERUECHT_EVERY_MS = 150_000;
 const GERUECHT_SHOW_MS = 9_000;

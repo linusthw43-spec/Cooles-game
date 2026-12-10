@@ -20,7 +20,8 @@ export const TEXT_PAIRS: readonly (readonly [TokenId, TokenId])[] = [
   ['cyan-200', 'ink-800'], ['cyan-400', 'ink-800'], ['cyan-400', 'ink-700'], ['teal-300', 'ink-800'],
   ['daemmer-300', 'ink-800'], ['daemmer-100', 'ink-800'], ['daemmer-100', 'daemmer-700'],
   ['ok', 'ink-800'], ['ok', 'ink-700'], ['danger', 'ink-800'], ['danger', 'ink-700'],
-  ['ink-950', 'amber-500'], ['ink-950', 'amber-400'], ['ink-950', 'cyan-400'], ['ink-950', 'ember'],
+  ['ink-950', 'amber-500'], ['ink-950', 'amber-400'], ['ink-950', 'cyan-400'], ['ink-950', 'ember'], ['ink-950', 'danger'], ['ink-950', 'ok'],
+  ['teal-300', 'ink-700'], ['cyan-200', 'ink-700'], ['amber-300', 'ink-700'], ['amber-300', 'ink-600'], ['ember', 'ink-600'], ['cyan-200', 'teal-600'],
 ];
 
 function channel(v: number): number {

@@ -111,8 +111,12 @@ export const OVERLAY_ICON: Record<OverlayMode, string> = { none: 'layers', licht
 export function lockReason(content: ContentDB, id: BuildingId): { key: string; params: Record<string, string> } {
   const r = content.research.find((x) => x.effects.some((e) => e.k === 'unlockBuilding' && e.id === id));
   if (r) return r.blueprint ? { key: 'hud.build.lock.blueprint', params: { research: 'research.' + r.id + '.name' } } : { key: 'hud.build.lock.research', params: { research: 'research.' + r.id + '.name' } };
-  const ch = content.chapters.findIndex((c) => [...c.onStart, ...c.onComplete].some((e) => e.k === 'unlockBuilding' && e.id === id));
-  if (ch >= 0) return { key: 'hud.build.lock.chapter', params: { chapter: String(ch) } };
+  const unlocks = (effects: ContentDB['chapters'][number]['onStart']): boolean => effects.some((e) => e.k === 'unlockBuilding' && e.id === id);
+  for (const c of content.chapters) {
+    // unlocked when a chapter starts, or when the previous one completes (then it arrives with the next chapter)
+    if (unlocks(c.onStart)) return { key: 'hud.build.lock.chapter', params: { chapter: String(c.chapter) } };
+    if (unlocks(c.onComplete) && content.chapters.some((x) => x.chapter === c.chapter + 1)) return { key: 'hud.build.lock.chapter', params: { chapter: String(c.chapter + 1) } };
+  }
   return { key: 'hud.build.lock.story', params: {} };
 }
 
@@ -132,6 +136,21 @@ export function buildCards(list: readonly BuildEntry[], content: ContentDB, cat:
 export function repeatStep(size: readonly [number, number], rot: number): { dx: number; dy: number } {
   const w = rot % 2 === 0 ? size[0] : size[1];
   return { dx: w, dy: 0 };
+}
+
+/** Cells around (cx, cy) in rings of growing Chebyshev distance, nearest first inside each ring, clipped to the map. */
+export function ringCells(cx: number, cy: number, rMax: number, size: number): { x: number; y: number }[] {
+  const out: { x: number; y: number }[] = [];
+  for (let r = 0; r <= rMax; r++) {
+    const ring: { x: number; y: number; d: number }[] = [];
+    for (let y = cy - r; y <= cy + r; y++) for (let x = cx - r; x <= cx + r; x++) {
+      if (Math.max(Math.abs(x - cx), Math.abs(y - cy)) !== r || x < 0 || y < 0 || x >= size || y >= size) continue;
+      ring.push({ x, y, d: (x - cx) ** 2 + (y - cy) ** 2 });
+    }
+    ring.sort((a, b) => a.d - b.d || a.y - b.y || a.x - b.x);
+    for (const c of ring) out.push({ x: c.x, y: c.y });
+  }
+  return out;
 }
 
 /** Deterministic name suggestion for the settlement (prologue prompt 'name'). */

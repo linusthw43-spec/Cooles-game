@@ -175,7 +175,8 @@ export function Toggle(s: Scope, o: { value: () => boolean; onChange: (v: boolea
 
 export function TextField(s: Scope, o: { value: () => string; maxLength: number; placeholder?: string; onChange: (v: string) => void }): HTMLInputElement {
   const el = h('input.k-field', { type: 'text', maxLength: o.maxLength, placeholder: o.placeholder ?? '', autocomplete: 'off', spellcheck: false });
-  s.bind(o.value, (v) => { if (document.activeElement !== el) el.value = v; });
+  // while the field has focus the player's typing wins; the bound value is applied again after blur
+  s.bind(() => (document.activeElement === el ? null : o.value()), (v) => { if (v !== null) el.value = v; });
   s.listen(el, 'input', () => o.onChange(el.value));
   return el;
 }

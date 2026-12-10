@@ -49,7 +49,11 @@ export function registerHud(ui: UiPort): void {
     for (const id of ['placement', 'build', 'inspector', 'resource', 'storage', 'energy', 'goals', 'buildqueue', 'megaproject', 'district', 'dialogue'] as const) ui.close(id);
     ui.open('title');
   };
-  game.app.on('app/simReplaced', () => { hud.place = null; sync(); });
+  // a new, loaded or restarted city replays its opening events in the first host steps: no toasts or panels for those
+  // CONTRACT-GAP: events of the opening steps of a new city are not marked as such; a short settle window mutes them
+  let settleUntil = 0;
+  const settling = (): boolean => Date.now() < settleUntil;
+  game.app.on('app/simReplaced', () => { hud.place = null; settleUntil = Date.now() + 1500; sync(); });
   game.app.on('app/offline', (ev) => {
     const s = ev.summary;
     const empty = !s.simulated && s.finishedJobs === 0 && s.reportsWaiting === 0 && s.expeditionsClaimed === 0 && s.arrivals === 0 && s.wissenToQueue === 0 && Object.values(s.ruecklage).every((n) => !n);
@@ -57,7 +61,7 @@ export function registerHud(ui: UiPort): void {
   });
 
   const toast = (text: string, kind: 'info' | 'good' | 'warn' = 'info', icon?: string, focus?: FocusTarget): void => {
-    if (game.mode !== 'game') return;
+    if (game.mode !== 'game' || settling()) return;
     ui.toast(text, { kind, ...(icon ? { icon } : {}), ...(focus ? { focus } : {}) });
   };
   const bName = (id: number): string => {
@@ -71,7 +75,7 @@ export function registerHud(ui: UiPort): void {
       case 'story/chapterComplete': ui.open('chapter', { chapter: ev.chapter, phase: 'outro' }); break;
       case 'story/assembly': ui.open('assembly'); break;
       case 'story/assemblyReady': toast(t('hud.toast.assemblyReady'), 'good', 'seat', { k: 'building', id: 'leuchtfeuer' }); break;
-      case 'district/opened': toast(t('hud.toast.district', { name: t('district.' + ev.id + '.name') }), 'good', 'district'); ui.open('district', { id: ev.id }); break;
+      case 'district/opened': toast(t('hud.toast.district', { name: t('district.' + ev.id + '.name') }), 'good', 'district'); if (!settling()) ui.open('district', { id: ev.id }); break;
       case 'district/altfeuer': toast(t('hud.toast.altfeuer', { name: t('district.' + ev.id + '.name') }), 'good', 'flame', { k: 'district', id: ev.id }); break;
       case 'building/completed': if (ev.level > 1) toast(t('hud.toast.upgraded', { name: bName(ev.id), n: ev.level }), 'good', 'up'); break;
       case 'unlock/building': toast(t('hud.toast.unlock', { name: t('building.' + ev.id + '.name') }), 'good', 'build', { k: 'building', id: ev.id }); break;

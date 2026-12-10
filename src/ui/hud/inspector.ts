@@ -94,7 +94,7 @@ function buildingBody(hud: Hud, s: Scope, id: number): { title: () => string; bo
       s.bind(() => Math.round((econ()?.factors[f] ?? 1) * 100), (pct) => { v.textContent = pct + ' %'; row.dataset.tone = pct < 100 ? (pct < 50 ? 'bad' : 'warn') : pct > 100 ? 'good' : 'normal'; row.hidden = pct === 100 && f !== 'light' && f !== 'workers'; });
       factors.appendChild(row);
     }
-    const eff = h('div.hud-eff', null, h('div.hud-eff__head', null, h('span', null, t('hud.insp.efficiency')), h('b')), Meter(s, { value: () => econ()?.efficiency ?? 0, max: () => 1.5, tone: () => ((econ()?.efficiency ?? 0) < 0.5 ? 'danger' : 'amber') }));
+    const eff = h('div.hud-eff', null, h('div.hud-eff__head', null, h('span', null, t('hud.insp.efficiency')), h('b')), Meter(s, { value: () => econ()?.efficiency ?? 0, max: () => Math.max(1, econ()?.efficiency ?? 0), tone: () => ((econ()?.efficiency ?? 0) < 0.5 ? 'danger' : 'amber') }));
     const effVal = eff.querySelector('b')!;
     s.bind(() => Math.round((econ()?.efficiency ?? 0) * 100), (p) => { effVal.textContent = p + ' %'; });
     const flows = h('div.hud-flows');

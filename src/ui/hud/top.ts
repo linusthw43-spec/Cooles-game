@@ -208,6 +208,7 @@ export function registerTop(hud: Hud): void {
       const row1 = h('div.hud-row1', null, dayArc(scope, hud), chips, funken);
 
       // ---- row 2: Lager, goal pill, people pill
+      // CONTRACT-GAP: 15.2 puts the Lager chip in the top row; with five chips it does not fit 360 px at 130 % text, so it leads row 2
       const lager = h('button.hud-lager', { type: 'button', 'data-anchor': 'hud.storage', 'aria-label': t('hud.storage') }, Icon('storage', 20), h('span.hud-lager__text', null, t('hud.storage')));
       onTap(lager, () => ui.open('storage'));
       const goalText = h('span.hud-goal__text');

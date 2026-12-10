@@ -2,7 +2,7 @@
    Portrait: rows at the top, navigation at the bottom. Landscape: navigation rail on the left, side sheets on the right (15.2).
    Only transform and opacity animate; panels are opaque instead of blurred (no backdrop-filter over the canvas). */
 
-.hud-root { position: absolute; inset: 0; pointer-events: none; --nav-h: 64px; --rail-w: 76px; --edge: 8px; }
+.hud-root { position: absolute; inset: 0; pointer-events: none; --nav-h: 64px; --rail-w: 88px; --edge: 8px; }
 .hud-root button { pointer-events: auto; }
 .hud-root[data-mode="attract"] { display: none; }
 
@@ -43,7 +43,7 @@
 .hud-lager { flex: none; padding: 0 12px 0 10px; }
 .hud-lager .k-icon { color: var(--amber-400); }
 .hud-lager__text { font-size: var(--fs-14); }
-.hud-goal { flex: 1 1 auto; min-width: 0; }
+.hud-goal { flex: 1 1 auto; min-width: 96px; }
 .hud-goal .k-icon { color: var(--amber-400); }
 .hud-goal__text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; font-size: var(--fs-14); color: var(--paper); }
 .hud-goal__count { flex: none; font-size: var(--fs-12); color: var(--amber-300); padding-left: 2px; }
@@ -176,6 +176,7 @@
 .k-root.is-landscape .hud-nav { right: auto; top: 0; width: calc(var(--rail-w) + var(--sa-left)); height: auto; flex-direction: column; justify-content: center; gap: 2px;
   padding: calc(var(--sa-top) + 4px) 4px calc(var(--sa-bottom) + 4px) calc(var(--sa-left) + 4px); border-top: 0; border-right: 1px solid var(--ink-500); }
 .k-root.is-landscape .hud-nav__btn { flex: 0 1 64px; min-height: 56px; }
+.k-root.is-landscape .hud-nav__label { font-size: min(calc(11px * var(--text-scale)), 12px); }
 .k-root.is-landscape .hud-nav__btn.is-active::before { left: 0; right: auto; top: 22%; bottom: 22%; width: 2px; height: auto; }
 .k-root.is-landscape .hud-column { left: calc(var(--sa-left) + var(--rail-w) + var(--edge)); right: calc(var(--sa-right) + var(--edge) + 56px); }
 .k-root.is-landscape .hud-top { flex-direction: row; flex-wrap: wrap; align-items: center; }
@@ -270,11 +271,21 @@
 .hud-place__einzug { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .hud-place__einzug:empty { display: none; }
 .hud-place__einzugtext { flex: 1 1 120px; color: var(--teal-300); font-size: var(--fs-12); }
-.hud-place__bar { display: grid; grid-template-columns: 1fr 1fr 1.4fr; gap: 8px; margin-top: 2px; }
-.hud-place__bar .k-btn { min-height: 56px; padding: 0 8px; font-size: var(--fs-16); }
+.hud-place__bar { display: grid; grid-template-columns: auto auto 1fr; gap: 8px; margin-top: 2px; }
+.hud-place__bar .k-btn { min-height: 56px; min-width: 56px; padding: 0 12px; font-size: var(--fs-16); }
+.k-root.is-narrow .hud-place__bar .k-btn:not(:last-child) .k-btn__label { display: none; }
 .k-root.is-left .hud-place__bar { direction: rtl; }
 .k-root.is-left .hud-place__bar .k-btn { direction: ltr; }
-.k-root.is-landscape .k-sheet.hud-placesheet { top: auto; bottom: 0; max-height: 100%; }
+.k-root.is-landscape .k-sheet.hud-placesheet { top: auto; bottom: 0; width: min(456px, calc(100vw - 104px)); max-height: 100%; }
+/* landscape: a side sheet takes one edge, so the top rows and the tools move into the free area and get compact */
+.k-root.is-landscape:has(.k-layer--sheet > .k-sheet:not(.hud-placesheet)) .hud-column { right: calc(var(--sa-right) + 352px + var(--edge) + 56px); }
+.k-root.is-landscape:has(.k-layer--sheet > .k-sheet:not(.hud-placesheet)) .hud-tools { right: calc(var(--sa-right) + 352px + var(--edge)); }
+.k-root.is-landscape.is-left:has(.k-layer--sheet > .k-sheet:not(.hud-placesheet)) .hud-column { left: calc(var(--sa-left) + 352px + var(--edge) + 56px); right: calc(var(--sa-right) + var(--rail-w) + var(--edge)); }
+.k-root.is-landscape.is-left:has(.k-layer--sheet > .k-sheet:not(.hud-placesheet)) .hud-tools { left: calc(var(--sa-left) + 352px + var(--edge)); right: auto; }
+.k-root.is-landscape:has(.k-layer--sheet > .k-sheet:not(.hud-placesheet)) .hud-lager__text { display: none; }
+.k-root.is-landscape:has(.k-layer--sheet > .k-sheet:not(.hud-placesheet)) .hud-lager { padding: 0; width: var(--tap); justify-content: center; }
+.k-root.is-landscape:has(.k-layer--sheet > .k-sheet:not(.hud-placesheet)) .hud-people__rank { display: none; }
+.k-root.is-landscape:has(.k-layer--sheet > .k-sheet:not(.hud-placesheet)) .hud-chips .k-chip { padding: 0 7px 0 6px; gap: 4px; }
 
 /* ---- inspector */
 .hud-insp { display: flex; flex-direction: column; gap: 6px; }
@@ -376,7 +387,7 @@
 .hud-ring { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none; }
 .hud-ring svg { display: block; }
 .hud-ring__track { fill: none; stroke: var(--ink-600); stroke-width: 5; }
-.hud-ring__fill { fill: none; stroke: var(--amber-500); stroke-width: 5; transition: stroke-dashoffset var(--t-panel); }
+.hud-ring__fill { fill: none; stroke: var(--amber-500); stroke-width: 5; }
 .hud-ring[data-tone="violet"] .hud-ring__fill { stroke: var(--daemmer-300); } .hud-ring[data-tone="cyan"] .hud-ring__fill { stroke: var(--cyan-400); }
 .hud-ring__label { position: absolute; font-size: var(--fs-12); color: var(--paper); }
 
@@ -396,7 +407,7 @@
 .hud-pinrow { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; }
 .hud-pinrow[hidden] { display: none; }
 .hud-store { display: flex; flex-direction: column; gap: 4px; }
-.hud-store__row { display: grid; grid-template-columns: 20px 1fr auto; grid-template-areas: "i n v" "m m m" "r e e"; gap: 4px 8px; align-items: center; padding: 8px 10px; background: var(--ink-700); border: 0;
+.hud-store__row { display: grid; grid-template-columns: 20px 1fr auto; grid-template-areas: "i n v" "m m m" "r r e"; gap: 4px 8px; align-items: center; padding: 8px 10px; background: var(--ink-700); border: 0;
   color: var(--mist-100); text-align: left; cursor: pointer; min-height: var(--tap); }
 .hud-store__row > .k-icon { grid-area: i; color: var(--amber-400); }
 .hud-store__name { grid-area: n; color: var(--paper); }
@@ -486,3 +497,6 @@
 .hud-dlg__actions { display: flex; flex-direction: column; gap: 8px; }
 .hud-dlg__actions .k-btn { width: 100%; white-space: normal; text-align: center; min-height: 52px; }
 .hud-dlg__choice { justify-content: flex-start !important; text-align: left !important; }
+
+/* long German compounds at large text sizes: hyphenate, and break as a last resort instead of overflowing */
+.hud-insp, .hud-line__label, .hud-choice, .hud-check__text, .hud-qrow__txt { hyphens: auto; overflow-wrap: break-word; }

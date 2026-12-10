@@ -9,7 +9,7 @@ import { MAP_W } from '../../core/constants';
 import { fmtNum, t } from '../../core/strings';
 import { Button, CostRow, Icon, Scope, Sheet, Tabs, h, keyedList, onTap } from '../kit';
 import type { BuildEntry } from './model';
-import { buildCards, buildTabs, lockReason, repeatStep } from './model';
+import { buildCards, buildTabs, lockReason, repeatStep, ringCells } from './model';
 import type { Hud } from './shared';
 import { fresh, reasonText } from './shared';
 
@@ -246,9 +246,11 @@ export function registerBuild(hud: Hud): void {
           render.placement.moveTo(c.x + step.dx, c.y + step.dy);   // repeat-place: one footprint further, until cancelled
         },
       });
-      const rotate = Button(scope, { label: t('btn.rotate'), icon: 'rotate', anchor: 'placement.rotate', onTap: () => render.placement.rotate() });
+      const rotate = Button(scope, { icon: 'rotate', anchor: 'placement.rotate', onTap: () => render.placement.rotate() });
       scope.bind(() => def().size[0] !== def().size[1] || def().placement === 'coast', (can) => { rotate.disabled = !can; });
       const cancel = Button(scope, { label: t('btn.cancel'), icon: 'close', kind: 'ghost', anchor: 'placement.cancel', onTap: () => end() });
+      rotate.setAttribute('aria-label', t('btn.rotate'));
+      cancel.setAttribute('aria-label', t('btn.cancel'));
       const bar = h('div.hud-place__bar', null, cancel, rotate, confirm);
 
       const cost = moving ? h('span.hud-place__free', null, t('hud.place.moveFree')) : CostRow(scope, () => game.view.q.city.buildCost(building));
@@ -277,7 +279,9 @@ export function registerBuild(hud: Hud): void {
       // begin after the sheet is attached so that the reticle is centred in the free area
       queueMicrotask(() => {
         if (ended) return;
-        render.placement.begin({ building, level, rot: req.rot ?? moving?.rot ?? 0, ...(movingId !== undefined ? { movingId } : {}), ...(req.at ? { at: req.at } : moving ? { at: { x: moving.x, y: moving.y } } : {}) },
+        const rot = req.rot ?? moving?.rot ?? 0;
+        const at = req.at ?? (moving ? { x: moving.x, y: moving.y } : freeSpot(hud, building, rot));
+        render.placement.begin({ building, level, rot, ...(movingId !== undefined ? { movingId } : {}), ...(at ? { at } : {}) },
           (x, y, rot) => game.view.q.city.canPlace(building, x, y, rot, movingId));
         started = true;
         scope.refresh();
@@ -312,6 +316,17 @@ export function registerBuild(hud: Hud): void {
     }
   };
   game.events.on('rubble/cleared', (ev) => { if (hud.sweep.active && !ev.auto) hud.sweep.cleared += 1; });
+}
+
+/** The nearest valid spot around the camera target, so a new placement starts on buildable ground instead of in the Daemmer. */
+// CONTRACT-GAP: no rule says where a new placement starts (PlacementSpec.at is optional); the HUD picks the nearest valid cell
+function freeSpot(hud: Hud, building: BuildingId, rot: Rot): { x: number; y: number } | null {
+  const c = hud.render.camera.get();
+  for (const cell of ringCells(Math.floor(c.tx), Math.floor(c.tz), 12, MAP_W)) {
+    const r = hud.game.view.q.city.canPlace(building, cell.x, cell.y, rot);
+    if (r.ok || r.reason === 'cost') return cell;
+  }
+  return null;
 }
 
 function districtAtCameraSafe(hud: Hud): DistrictId | null {

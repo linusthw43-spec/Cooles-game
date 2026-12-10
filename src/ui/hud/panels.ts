@@ -21,6 +21,7 @@ function run(hud: Hud, cmd: Parameters<Hud['game']['dispatch']>[0], ok?: string)
 }
 
 /** Resources the player knows: tier-0 goods, anything in stock or produced, what the HUD shows; Wissen with research, Funken with the feature. */
+// CONTRACT-GAP: no query lists the resources the player knows; this mirrors the HUD rule locally
 export function knownResources(hud: Hud): ResourceId[] {
   const v = hud.game.view;
   const shown = v.q.economy.hudResources();
