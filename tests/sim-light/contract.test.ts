@@ -1,4 +1,4 @@
-// Foundation stub: pins the frozen export of sim-light (ARCHITECTURE 3.1). The module replaces this file with its real suite.
+// Pins the frozen export of sim-light (ARCHITECTURE 3.1).
 import { describe, expect, it } from 'vitest';
 import { lightSystem } from '../../src/sim/light';
 import { makeTestSim } from '../fixtures';
