@@ -1,4 +1,4 @@
-// Foundation stub: pins the frozen exports of sim-city (ARCHITECTURE 3.1). The module replaces this file with its real suite.
+// sim-city: the frozen exports of the module (ARCHITECTURE 3.1). The behaviour suites live next to this file.
 import { describe, expect, it } from 'vitest';
 import { MAP_H, MAP_W } from '../../src/core';
 import { citySystem, generateWorld } from '../../src/sim/city';
