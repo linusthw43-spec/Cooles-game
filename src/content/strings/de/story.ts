@@ -350,10 +350,14 @@ put('assembly.jorinde.', {
   'zwielicht.2': 'Wir haben nie gefragt, ob einer aufwachen will. Das war bequem von uns. Fragt.',
 });
 put('assembly.odile.', {
+  'abend.1': 'Einunddreißig Jahre Pause. Die meisten da draußen sind müde, und Müdigkeit ist kein Fehler.',
+  'abend.2': 'Lasst es ausklingen. Ein Stück, das niemand beendet, ist kein Stück. Es ist ein Warten.',
   'zwielicht.1': 'Ich habe dagegen gestimmt. Ich bin trotzdem mitgegangen, weil man ein Archiv nicht teilen kann.',
   'zwielicht.2': 'Ich bin eine. Fragt die anderen. Einzeln, wenn es sein muss. Ich helfe beim Wecken.',
 });
 put('assembly.wenzel.', {
+  'abend.1': 'Elftausenddreihundert Nächte geblinkt. Keine Antwort. Wer so lange nicht antwortet, hat seine Gründe.',
+  'abend.2': 'Ich führe Buch, nicht Klage. Lasst sie gehen und schaltet den Kranz für die Lebenden.',
   'morgen.1': 'Der Kranz ist seit neunzehn Jahren bereit. Ich habe die Antwort gelesen. Sie lautet: Warte auf Hand am Feuer.',
   'morgen.2': 'Elftausenddreihundert Nächte Buch geführt. Die Hand ist da. Schalte.',
 });
@@ -1728,7 +1732,8 @@ dlg('fuchs', [
 // ---- Kapitel 3
 dlg('k3_rechnung', [
   'Sie haben meine Tafel gesehen. Dann wissen Sie es: Ein Bleibender kostet 4,6 Kerzen am Tag. Ein Lebender 1,9.',
-  'Mehr als die Hälfte von allem Licht ging an Menschen, die gestorben waren. Und bevor Sie urteilen: Das waren keine Zahlen. Das waren unsere Leute. Meine Frau war darunter.',
+  'Vom Licht des Kranzes gingen 58 % an das Archiv, an Menschen, die gestorben waren. 42 % an die Lebenden: 9 % Leitlicht, 33 % für Wärme, Wasser, Bahnen, Kliniken.',
+  'Nach dem Einschlag blieben 62 %. Das reicht für das Archiv und fast nichts sonst. Oder für uns und ein gutes Drittel des Archivs. Und bevor Sie urteilen: Das waren keine Zahlen. Das waren unsere Leute. Meine Frau war darunter.',
   'Man sagte nicht »tot«. Man sagte »im Fenster«. Ich habe ihres jeden Tag geputzt. Fragen Sie mich etwas anderes.',
 ]);
 dlg('k3_atemschaechte', [

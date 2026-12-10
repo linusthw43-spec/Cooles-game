@@ -113,7 +113,7 @@ export const specialists: Record<SpecialistId, SpecialistDef> = {
         [echo('odile', 3), { k: 'flag', id: 'nocturne', op: 'set', v: 1 }, { k: 'codex', category: 'andenken', id: 'glockenspiel' }, { k: 'codex', category: 'lichtfarben', id: 'odiles_violett' }],
       ],
     },
-    stance: { default: 'zwielicht', afterFaehrte: 'zwielicht' },
+    stance: { default: 'abend', afterFaehrte: 'zwielicht' },
   },
   wenzel: {
     id: 'wenzel', chapter: 7, skills: skills(5, 3, 3, 0, 2),
@@ -124,6 +124,6 @@ export const specialists: Record<SpecialistId, SpecialistDef> = {
       steps: [joined('wenzel'), node('n7_steigkabine'), node('n7_hochwacht')],
       rewards: [[echo('wenzel', 1)], [echo('wenzel', 2), fund('morselampe')], [echo('wenzel', 3), { k: 'zuversicht', delta: 3, days: 10, key: 'faehrte' }]],
     },
-    stance: { default: 'morgen', afterFaehrte: 'morgen' },
+    stance: { default: 'abend', afterFaehrte: 'morgen' },
   },
 };

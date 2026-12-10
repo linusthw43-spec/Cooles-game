@@ -40,7 +40,7 @@ const story: DialogueDef[] = [
   d('k2_zaehlerin', 'ki', 2, { trigger: all({ k: 'splitter', min: 2 }, stat('days', 6)), chapter: 2 }),
   d('fuchs', 'bewohner', 2, { trigger: flag('fuchs'), chapter: 2 }),
   // ---- Kapitel 3: Die Lichtlast
-  d('k3_rechnung', 'sunniva', 3, { trigger: node('n3_hoersaal9'), chapter: 3, modal: true }),
+  d('k3_rechnung', 'sunniva', 4, { trigger: node('n3_hoersaal9'), chapter: 3, modal: true }),
   d('k3_atemschaechte', 'ki', 2, { trigger: all(chapter(3), node('n3_optikwerk')), chapter: 3 }),
   d('k3_sterne', 'yaro', 3, { trigger: { k: 'megaproject', id: 'mp_sternwarte' }, chapter: 3, modal: true }),
   // ---- Kapitel 4: Zwölftausend Stunden
