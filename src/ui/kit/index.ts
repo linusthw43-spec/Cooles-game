@@ -9,4 +9,8 @@ export {
   Button, Chip, CostRow, Icon, Meter, Modal, PanZoomSurface, Portrait, ResIcon, Sheet, Slider, Stepper, Swatches, Tabs, TextField, Toggle, Typewriter, WorldLabel,
   registerIcons, registerPortraits,
 } from './components';
-export { createUiRoot } from './root';
+export { TOKENS, TEXT_PAIRS, contrastRatio, cssColor, luminance } from './tokens';
+export type { TokenId } from './tokens';
+export { BASE_ICONS } from './icons';
+export { LAYERS, LIVE_FULL, createUiRoot, sheetInsets, uiLayer } from './root';
+export type { LayerName } from './root';

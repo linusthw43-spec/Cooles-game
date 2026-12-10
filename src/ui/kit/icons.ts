@@ -1,5 +1,7 @@
 // First icon set (24 px grid, 1.75 px stroke, inner SVG markup). ui-hud-build and ui-screens add theirs through registerIcons.
 export const BASE_ICONS: Record<string, string> = {
+  alert: '<path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17v.5"/>',
+  chevron: '<path d="M9 5l7 7-7 7"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
   back: '<path d="M14 5l-7 7 7 7"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',

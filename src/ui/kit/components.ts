@@ -104,9 +104,35 @@ function closeButton(onClose: () => void): HTMLElement {
 }
 
 export function Sheet(o: { title?: string; detent?: 'peek' | 'half' | 'full'; onClose?: () => void }, body: HTMLElement): HTMLElement {
-  return h('section.k-sheet', { 'data-detent': o.detent ?? 'half' },
-    h('header.k-sheet__head', null, h('span.k-sheet__title', null, o.title ?? ''), o.onClose ? closeButton(o.onClose) : null),
-    h('div.k-sheet__body', null, body));
+  const head = h('header.k-sheet__head', null, h('span.k-sheet__grip', { 'aria-hidden': 'true' }), h('span.k-sheet__title', null, o.title ?? ''), o.onClose ? closeButton(o.onClose) : null);
+  const el = h('section.k-sheet', { 'data-detent': o.detent ?? 'half', role: 'dialog', 'aria-label': o.title ?? '' }, head, h('div.k-sheet__body', null, body));
+  const close = o.onClose;
+  if (close) {
+    // swipe the header down (portrait) or sideways towards the edge (landscape) to close; transform only
+    let start: { id: number; x: number; y: number } | null = null;
+    let shift = 0;
+    const axis = (): 'y' | 'x' => (window.innerWidth > window.innerHeight ? 'x' : 'y');
+    head.addEventListener('pointerdown', (ev) => {
+      if ((ev.target as Element).closest('button')) return;
+      start = { id: ev.pointerId, x: ev.clientX, y: ev.clientY };
+      shift = 0;
+    });
+    head.addEventListener('pointermove', (ev) => {
+      if (!start || ev.pointerId !== start.id) return;
+      const left = el.closest('.is-left') !== null;
+      shift = axis() === 'y' ? Math.max(0, ev.clientY - start.y) : Math.max(0, (ev.clientX - start.x) * (left ? -1 : 1));
+      el.style.transform = axis() === 'y' ? `translateY(${shift}px)` : `translateX(${left ? -shift : shift}px)`;
+    });
+    const end = (ev: PointerEvent): void => {
+      if (!start || ev.pointerId !== start.id) return;
+      start = null;
+      el.style.transform = '';
+      if (shift > 72) close();
+    };
+    head.addEventListener('pointerup', end);
+    head.addEventListener('pointercancel', end);
+  }
+  return el;
 }
 
 export function Modal(o: { title?: string; dismissable?: boolean; onClose?: () => void }, body: HTMLElement, actions?: HTMLElement[]): HTMLElement {

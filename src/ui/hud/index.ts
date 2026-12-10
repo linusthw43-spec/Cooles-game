@@ -1,144 +1,116 @@
-// HUD entry (ARCHITECTURE 15.4). Foundation stub with the final signature: resource chips, the five-destination
-// navigation, a build list and the fixed placement bar. Owner: ui-hud-build replaces the internals.
+// HUD entry (ARCHITECTURE 13.5, 15.4): registers the HUD, build menu, placement, inspector, sheets and dialogue, wires world input,
+// automatic opening and event toasts. ui/hud never imports ui/screens; screens are opened by id.
 import './hud.css';
-import { fmtNum, t } from '../../core/strings';
-import type { BuildingId, ResourceId, UiScreenId } from '../../core/ids';
-import type { Rot } from '../../core/types';
-import { Button, Chip, CostRow, Icon, Scope, Sheet, h, keyedList, onTap } from '../kit';
-import type { UiPort } from '../kit';
-
-const NAV: { id: UiScreenId; icon: string; label: string }[] = [
-  { id: 'build', icon: 'build', label: 'hud.nav.build' },
-  { id: 'expeditions', icon: 'map', label: 'hud.nav.expeditions' },
-  { id: 'research', icon: 'flask', label: 'hud.nav.research' },
-  { id: 'stadt', icon: 'city', label: 'hud.nav.stadt' },
-  { id: 'wachbuch', icon: 'book', label: 'hud.nav.wachbuch' },
-];
+import type { SimEvent } from '../../core/events';
+import type { PickResult } from '../../core/ports';
+import { t } from '../../core/strings';
+import { registerIcons } from '../kit';
+import type { FocusTarget, UiPort } from '../kit';
+import { registerBuild } from './build';
+import { HUD_ICONS } from './icons';
+import { registerInspector } from './inspector';
+import { registerPanels } from './panels';
+import type { Hud, PlaceRequest } from './shared';
+import { registerDialogue } from './talk';
+import { registerTop } from './top';
 
 export function registerHud(ui: UiPort): void {
-  const { game, render } = ui.deps;
-  let placing: BuildingId | null = null;
+  const { game, render, audio, platform } = ui.deps;
+  registerIcons(HUD_ICONS);
 
-  const openOrSoon = (id: UiScreenId): void => {
-    ui.open(id);
-    if (!ui.isOpen(id)) ui.toast(t('hud.soon'));
+  const hud: Hud = {
+    ui, game, render, audio, platform,
+    place: null,
+    startPlacement(req: PlaceRequest) {
+      if (game.mode !== 'game') return;
+      if (hud.sweep.active) hud.setSweep(false);
+      hud.place = req;
+      ui.close('inspector');
+      ui.open('placement');
+    },
+    sweep: { active: false, cleared: 0 },
+    setSweep() { /* replaced by registerBuild */ },
+    inspect() { /* replaced by registerInspector */ },
+    compact: () => document.documentElement.clientWidth < 400 || (game.settings.textScale > 1.1 && document.documentElement.clientWidth < 480),
   };
 
-  ui.register({
-    id: 'hud', layer: 'hud',
-    create() {
-      const scope = new Scope();
-      const chips = h('div.hud-chips', { 'data-anchor': 'hud.chips' });
-      const shown = (): ResourceId[] => {
-        const ids = game.view.q.economy.hudResources().slice(0, 3);
-        return ids.length ? ids : ['schrott'];
-      };
-      keyedList(chips, scope, shown, (id) => id, (id, s) => {
-        const chip = Chip(s, { icon: 'res.' + id, text: () => fmtNum(Math.floor(game.view.state.res[id])), onTap: () => openOrSoon('storage') });
-        chip.dataset.anchor = 'hud.res.' + id;
-        return chip;
-      });
-      const energy = Chip(scope, {
-        icon: 'energy',
-        text: () => { const e = game.view.q.light.energy(); return fmtNum(Math.round(e.stored)) + ' ' + t('unit.energy'); },
-        tone: () => (game.view.q.light.energy().shortage ? 'warn' : 'normal'),
-        onTap: () => openOrSoon('energy'),
-      });
-      energy.dataset.anchor = 'hud.energy';
-      const funken = Chip(scope, { icon: 'res.funken', text: () => fmtNum(Math.floor(game.view.state.res.funken)) });
-      funken.dataset.anchor = 'hud.funken';
-      const row = h('div.hud-chips', null, chips, energy, funken);
-      chips.style.display = 'contents';
-      const pill = h('div.hud-pill', { 'data-anchor': 'hud.goals' });
-      scope.bind(() => `${t('hud.day', { n: game.view.clock.day + 1 })} · ${t('phase.' + game.view.clock.phase)} · ${t('hud.residents', { n: game.view.state.pop.residents })}`, (v) => { pill.textContent = v; });
-      const nav = h('nav.hud-nav', null, NAV.map((n) => {
-        const b = h('button.hud-nav__btn', { type: 'button', 'data-anchor': 'nav.' + n.id }, Icon(n.icon, 22), h('span', null, t(n.label)));
-        onTap(b, () => openOrSoon(n.id));
-        return b;
-      }));
-      return { el: h('div.hud-root', null, h('div.hud-top', null, row, pill), nav), scope };
-    },
-  });
+  registerTop(hud);
+  registerBuild(hud);
+  registerInspector(hud);
+  registerPanels(hud);
+  registerDialogue(hud);
 
-  ui.register({
-    id: 'build', layer: 'sheet',
-    create() {
-      const scope = new Scope();
-      const grid = h('div.hud-build');
-      keyedList(grid, scope, () => game.view.q.city.buildList().filter((e) => e.unlocked && game.view.content.buildings[e.id].placement !== 'fixed'), (e) => e.id, (e, s) => {
-        const card = h('button.hud-card', { type: 'button', 'data-anchor': 'build.card.' + e.id }, h('span.hud-card__name', null, t('building.' + e.id + '.name')), CostRow(s, () => game.view.q.city.buildCost(e.id)));
-        s.bind(() => game.view.q.city.buildList().find((x) => x.id === e.id)?.affordable ?? false, (ok) => { card.classList.toggle('is-poor', !ok); });
-        onTap(card, () => { placing = e.id; ui.open('placement'); });
-        return card;
-      });
-      return { el: Sheet({ title: t('hud.build.title'), onClose: () => ui.close('build') }, grid), scope };
-    },
-  });
-
-  ui.register({
-    id: 'placement', layer: 'sheet',
-    create() {
-      const scope = new Scope();
-      const building = placing ?? 'lichtmast';
-      const info = h('div.hud-place__info');
-      const check = (x: number, y: number, rot: Rot) => game.view.q.city.canPlace(building, x, y, rot);
-      const describe = (): void => {
-        const c = render.placement.cell();
-        const afford = game.can({ type: 'build/place', building, x: c.x, y: c.y, rot: c.rot });
-        const reason = !c.check.ok ? c.check.reason : !afford.ok ? afford.reason : undefined;
-        info.textContent = reason ? t('reason.' + reason) : t('hud.placement.hint');
-        info.classList.toggle('is-bad', !!reason);
-      };
-      const end = (): void => { render.placement.end(); ui.close('placement'); };
-      scope.add(render.placement.onChange(() => {
-        describe();
-        if (game.mode === 'game') game.dispatch({ type: 'ui/note', id: 'placement_moved' });
-      }));
-      scope.add(() => render.placement.end());
-      scope.bind(() => Math.floor(game.view.state.res.schrott), describe);
-      const bar = h('div.hud-place__bar', null,
-        Button(scope, {
-          label: t('btn.confirm'), kind: 'primary', anchor: 'placement.confirm',
-          disabled: () => { const c = render.placement.cell(); return !game.can({ type: 'build/place', building, x: c.x, y: c.y, rot: c.rot }).ok; },
-          onTap: () => {
-            const c = render.placement.cell();
-            const res = game.dispatch({ type: 'build/place', building, x: c.x, y: c.y, rot: c.rot });
-            if (!res.ok) { ui.toast(t('reason.' + res.reason), { kind: 'warn' }); return; }
-            ui.toast(t('hud.toast.placed', { name: t('building.' + building + '.name') }), { kind: 'good' });
-            const def = game.view.content.buildings[building];
-            const step = c.rot % 2 === 0 ? def.size[0] : def.size[1];
-            render.placement.moveTo(c.x + step, c.y);              // repeat-place: one footprint further
-          },
-        }),
-        Button(scope, { label: t('btn.rotate'), icon: 'rotate', anchor: 'placement.rotate', onTap: () => render.placement.rotate() }),
-        Button(scope, { label: t('btn.cancel'), kind: 'ghost', anchor: 'placement.cancel', onTap: end }),
-      );
-      const el = Sheet({ title: t('building.' + building + '.name'), detent: 'peek' }, h('div.hud-place', null, info, bar));
-      // begin after the sheet is attached so the reticle is centred in the free area
-      queueMicrotask(() => { render.placement.begin({ building, level: 1, rot: 0 }, check); describe(); });
-      return { el, scope, onBack: () => { end(); return true; } };
-    },
-  });
-
-  // ---- automatic opening (13.5) and world input
+  // ---- automatic opening (13.5)
   const sync = (): void => {
     const playing = game.mode === 'game';
     ui.setHudVisible(playing);
-    if (playing) { ui.close('title'); ui.close('newgame'); } else { ui.close('placement'); ui.close('build'); ui.open('title'); }
+    if (playing) { ui.close('title'); ui.close('newgame'); return; }
+    if (hud.sweep.active) hud.setSweep(false);
+    for (const id of ['placement', 'build', 'inspector', 'resource', 'storage', 'energy', 'goals', 'buildqueue', 'megaproject', 'district', 'dialogue'] as const) ui.close(id);
+    ui.open('title');
   };
-  game.app.on('app/simReplaced', sync);
-  render.onTap((hit) => {
+  game.app.on('app/simReplaced', () => { hud.place = null; sync(); });
+  game.app.on('app/offline', (ev) => {
+    const s = ev.summary;
+    const empty = !s.simulated && s.finishedJobs === 0 && s.reportsWaiting === 0 && s.expeditionsClaimed === 0 && s.arrivals === 0 && s.wissenToQueue === 0 && Object.values(s.ruecklage).every((n) => !n);
+    if (!empty && game.mode === 'game') ui.open('offline', { summary: s });
+  });
+
+  const toast = (text: string, kind: 'info' | 'good' | 'warn' = 'info', icon?: string, focus?: FocusTarget): void => {
     if (game.mode !== 'game') return;
-    render.select(hit.k === 'cell' ? null : hit);
-    if (hit.k === 'building') {
-      const b = game.view.state.buildings.list.find((x) => x.id === hit.id);
-      if (b) ui.toast(t('building.' + b.type + '.name'));
+    ui.toast(text, { kind, ...(icon ? { icon } : {}), ...(focus ? { focus } : {}) });
+  };
+  const bName = (id: number): string => {
+    const b = game.view.derived.buildingIndex.get(id);
+    return b ? t('building.' + b.type + '.name') : '';
+  };
+  game.events.onAny((ev: SimEvent) => {
+    if (game.mode !== 'game') return;
+    switch (ev.type) {
+      case 'story/chapter': ui.open('chapter', { chapter: ev.chapter, phase: 'intro' }); break;
+      case 'story/chapterComplete': ui.open('chapter', { chapter: ev.chapter, phase: 'outro' }); break;
+      case 'story/assembly': ui.open('assembly'); break;
+      case 'story/assemblyReady': toast(t('hud.toast.assemblyReady'), 'good', 'seat', { k: 'building', id: 'leuchtfeuer' }); break;
+      case 'district/opened': toast(t('hud.toast.district', { name: t('district.' + ev.id + '.name') }), 'good', 'district'); ui.open('district', { id: ev.id }); break;
+      case 'district/altfeuer': toast(t('hud.toast.altfeuer', { name: t('district.' + ev.id + '.name') }), 'good', 'flame', { k: 'district', id: ev.id }); break;
+      case 'building/completed': if (ev.level > 1) toast(t('hud.toast.upgraded', { name: bName(ev.id), n: ev.level }), 'good', 'up'); break;
+      case 'unlock/building': toast(t('hud.toast.unlock', { name: t('building.' + ev.id + '.name') }), 'good', 'build', { k: 'building', id: ev.id }); break;
+      case 'research/completed': toast(t('hud.toast.research', { name: t('research.' + ev.id + '.name') }), 'good', 'flask'); break;
+      case 'echo/found': toast(t('hud.toast.echo'), 'good', 'book', { k: 'screen', id: 'wachbuch' }); break;
+      case 'specialist/joined': toast(t('hud.toast.specialist', { name: t('spec.' + ev.id + '.name') }), 'good', 'person', { k: 'screen', id: 'specialists' }); break;
+      case 'rank/up': toast(t('hud.toast.rank', { n: ev.rank }), 'good', 'star'); break;
+      case 'achievement/unlocked': toast(t('hud.toast.achievement', { name: t('ach.' + ev.id + '.name') }), 'good', 'star'); break;
+      case 'megaproject/stage': toast(t('hud.toast.megaStage', { name: t('mega.' + ev.id + '.name'), n: ev.stage }), 'good', 'wunder', { k: 'megaproject', id: ev.id }); break;
+      case 'megaproject/deed': toast(t('hud.toast.deed', { name: t('mega.' + ev.id + '.name') }), 'good', 'star'); break;
+      case 'landmark/restored': toast(t('hud.toast.landmark', { name: t('landmark.' + ev.id + '.name') }), 'good', 'landmark'); break;
+      case 'ruin/preserved': toast(t('hud.toast.preserved'), 'good', 'ruin'); break;
+      case 'pop/arrived': if (ev.n > 0) toast(t(ev.n === 1 ? 'hud.toast.arrived.1' : 'hud.toast.arrived', { n: ev.n }), 'good', 'people'); break;
+      case 'light/shortage': if (ev.active) toast(t('hud.toast.shortage'), 'warn', 'energy', { k: 'screen', id: 'energy' }); break;
+      case 'light/forecast': if (!ev.ok) toast(t('hud.toast.forecastBad'), 'warn', 'moon', { k: 'screen', id: 'energy' }); break;
+      case 'flood/forecast': toast(t('hud.toast.flood'), 'warn', 'wave', { k: 'screen', id: 'energy' }); break;
+      case 'weather/changed': if (ev.today === 'sturm') toast(t('hud.toast.storm'), 'warn', 'storm'); break;
+      case 'quelle/tended': if (ev.first) toast(t(ev.mode === 'lichtquell' ? 'hud.toast.sealed' : 'hud.toast.bedded'), 'good', 'quelle'); break;
+      case 'expedition/eventPending': if (ev.via === 'funk') toast(t('hud.toast.radio'), 'info', 'radio', { k: 'screen', id: 'expeditions' }); break;
+      case 'expedition/returned': if (ev.reportPending) toast(t('hud.toast.returned'), 'info', 'scroll'); break;
+      case 'unlock/feature': if (ev.id === 'funken' || ev.id === 'research' || ev.id === 'expeditions' || ev.id === 'forecast') toast(t('hud.toast.feature.' + ev.id), 'good', 'spark'); break;
+      default: break;
     }
+  });
+
+  // ---- world input: tap inspects, long press too; the first camera gesture is an onboarding fact
+  render.onTap((hit: PickResult) => {
+    if (game.mode !== 'game' || hud.sweep.active || ui.isOpen('placement')) return;
+    hud.inspect(hit);
+  });
+  render.onLongPress((hit: PickResult) => {
+    if (game.mode !== 'game' || hud.sweep.active) return;
+    hud.inspect(hit);
   });
   render.onCameraGesture(() => {
     if (game.mode === 'game' && !game.view.state.flags.ui_camera_moved) game.dispatch({ type: 'ui/note', id: 'camera_moved' });
   });
+
   ui.open('hud');
-  // registerScreens runs after registerHud in src/main.ts; the boot-time open of `title` therefore waits one microtask.
+  // registerScreens runs after registerHud in boot.ts: the boot-time open of `title` waits one microtask (13.5)
   queueMicrotask(sync);
 }
