@@ -1,5 +1,6 @@
 // sim-narrative: the story director — dialogues, chapter gates, the Versammlung and the four endings, Kandela-Bindung and
 // Nachtgespräche, Echos, tutorial, chronicle, the Aufholhilfe and the routed story effects (ARCHITECTURE 7.5, 12.4).
+// CONTRACT-GAP: woken sleepers (Zwielicht) and the fulfilment of Fensterbitten (Morgen) have no state, command or content contract here.
 import { ENDING_IDS, GOODS, hashString, localRng } from '../../core';
 import type { Command, CommandHandler, CommandResult, DialogueId, Effect, EndingId, GoodId, MegaprojectDef, MegaprojectId, SimContext, TutorialStepDef } from '../../core';
 import { echosStillForm } from './expeditions';

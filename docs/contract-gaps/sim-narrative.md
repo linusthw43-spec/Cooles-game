@@ -1,3 +1,15 @@
 # Contract gaps — sim-narrative
 
-One line per gap (format: `docs/contract-gaps/README.md`). None so far.
+One line per gap (format: `docs/contract-gaps/README.md`).
+
+- src/sim/narrative/index.ts:12 — 5.3 names "story flags" as a modifier source of sim-narrative, but no content def maps a flag to modifiers — no flag modifiers are contributed (specialists, legacy perks, Eide and the epilogue are); content that wants one can express it as an `EndingDef.epilogue.mods` / perk / specialist modifier.
+- src/sim/narrative/index.ts:53 — 17.2 defines `summary.reportsWaiting` as returned expeditions with undecided events — a team that is home under »selbst« with nothing left to decide also waits for its claim and is counted as a waiting report.
+- src/sim/narrative/queries.ts:45 — no string key names a team without a leader for the `{Anführer}` token — optional key `exp.leader.none`, fallback text »Der Trupp«. Optional keys for Alltags-Echos are read the same way: `alltag.title`, `alltag.place`, `thread.alltag` (fallbacks: the role line, empty, empty).
+- src/sim/narrative/queries.ts:128 — `q.narrative.outcomeText(id, logIndex)` must also serve trips a Vorgabe has already unpacked, but `GameState` keeps no claimed expeditions — the last 12 claimed expeditions are kept in a per-sim runtime cache (not saved): the report is readable for the rest of the session, empty after a reload.
+- src/sim/narrative/queries.ts:176 — 12.4 does not say what `state.legacy.points` holds or how `EidDef.pointsMul` enters — `state.legacy.points` is the balance carried into this run (never written by the sim); `q.narrative.legacy().points` = carried + floor((floor(LK / 1000) + 2 × endingsSeen + floor(achievements / 5)) × Π pointsMul of sworn Eide). The host subtracts perk costs when it builds the `LegacyCarry`.
+- src/sim/narrative/rings.ts:13 — the main-path duration caps per tier (8/15/20/22/23/30/30 min, 5.2a) exist only as prose — duplicated as a constant for the Aufholhilfe node.
+- src/sim/narrative/rt.ts:127 — `EndingDef` has no field for the KI name after an ending (Abend: she keeps »Docht«) — recognised by `epilogue.saum === 'flocke'`; the same test stops new Alltags-Echos after that ending.
+- src/sim/narrative/story.ts:3 — the Zwielicht epilogue (»regularly a sleeper is woken«) and the fulfilment of Fensterbitten have no state, command or content contract for sim-narrative — not simulated here; the epilogue acts through `epilogue.mods`, the ring templates (`templatesByEnding`) and the readers of `EndingDef.epilogue` in the other systems.
+- src/sim/narrative/expeditions.ts:21 — blueprint fragments of forays (GAME_DESIGN 12.4: every 4th foray one fragment, three make a Zierbauplan) have no state field — counted in `state.ext.narrative.fragments`; a full set grants the next missing `bp_zier_<n>`.
+
+Keys this system keeps in `state.ext.narrative` (all numeric, removed when 0): `nextInbox` (inbox id counter), `alltagSeq`, `tutSince`, `ringExp` (ring expeditions claimed), `fragments`, `catchUp.<chapter>` (1 offered · 2 accepted · 3 declined), `catchGood.<chapter>`, `wo.<eventId>` (Wunder-Ort used), and per running expedition `xz<id>` (Zäh used), `xb<id>` (Belesen used), `xe<id>` (encounter and complication of a ring trip).

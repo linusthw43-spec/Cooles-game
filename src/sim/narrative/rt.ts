@@ -2,7 +2,7 @@
 // Nothing here is saved; everything is rebuilt lazily from GameState + content.
 import { hashString, localRng } from '../../core';
 import type {
-  BuildingInst, Bundle, CommandResult, DialogueDef, EchoDef, EventId, ExpeditionEventDef, ExpeditionNodeDef, NodeId, ReasonCode, SimContext,
+  BuildingInst, Bundle, CommandResult, DialogueDef, EchoDef, EventId, Expedition, ExpeditionEventDef, ExpeditionNodeDef, NodeId, ReasonCode, SimContext,
   SpecialistId, SpecialistState,
 } from '../../core';
 
@@ -19,6 +19,7 @@ export interface Rt {
   echos: Map<string, EchoDef>;
   triggered: DialogueDef[];                       // dialogues with a trigger, highest priority first (stable)
   team: TeamInfo | null;                          // cache; null = stale
+  claimed: Expedition[];                          // the last claimed expeditions (session only), so that their report stays readable
 }
 
 const RTS = new WeakMap<SimContext, Rt>();
@@ -38,6 +39,7 @@ export function rt(ctx: SimContext): Rt {
         .sort((a, b) => (b.d.priority ?? 0) - (a.d.priority ?? 0) || a.i - b.i)
         .map((x) => x.d),
       team: null,
+      claimed: [],
     };
     RTS.set(ctx, r);
   }
@@ -100,7 +102,7 @@ export function specialistFree(ctx: SimContext, id: SpecialistId): boolean {
 
 const MISSING_L = '⟦';
 const MISSING_R = '⟧';
-export const TOKEN_LEADER = 'Anführer';
+export const TOKEN_LEADER = 'Anf\u00fchrer';
 
 /** Raw string for a key; after an ending the variant '<key>@<endingId>' wins when it exists. */
 export function rawText(ctx: SimContext, key: string): string | undefined {
@@ -121,7 +123,8 @@ export function fill(raw: string, tokens: Record<string, string | number>): stri
 
 export function kiName(ctx: SimContext): string {
   const s = ctx.state.story;
-  // From the fourth Splitter on she has her name back; after an ending that ends the Nachleuchten (saum 'flocke') she keeps the name Docht.
+  // From the fourth Splitter on she has her name back; after an ending that ends the Nachleuchten she keeps the name Docht.
+  // CONTRACT-GAP: EndingDef has no field for the KI name after an ending; the Abend epilogue is recognised by saum 'flocke'.
   const ending = s.ending ? ctx.content.endings[s.ending] : undefined;
   const kandela = s.splitter >= 4 && ending?.epilogue.saum !== 'flocke';
   return ctx.content.strings[kandela ? 'ki.kandela' : 'ki.docht'] ?? (kandela ? 'Kandela' : 'Docht');

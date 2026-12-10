@@ -9,7 +9,8 @@ const RING_KINDS: readonly NodeKind[] = ['ruinenfeld', 'depot', 'signal', 'archi
 const RING_ID = /^r(\d+)_(\d+)$/;
 const MAX_DURATION_MIN = 480;                       // a ring place never takes longer than 8 h
 const RECENT_WINDOW = 6;                            // freshness rule: nothing repeats within six expeditions
-/** Main-path duration cap per tier in minutes (ARCHITECTURE 5.2a); the Aufholhilfe node takes exactly this long. */
+/** Main-path duration cap per tier in minutes (ARCHITECTURE 5.2a); the Aufholhilfe node takes exactly this long.
+ *  CONTRACT-GAP: the caps exist only as prose, not in BalanceDef. */
 const TIER_CAP_MIN: readonly number[] = [8, 15, 20, 22, 23, 30, 30];
 
 export const isRingNode = (id: string): boolean => RING_ID.test(id);
@@ -77,7 +78,7 @@ function pickFresh<T>(candidates: readonly T[], recent: readonly string[], rng: 
   if (candidates.length === 0) return undefined;
   const fresh = candidates.filter((c) => !recent.includes(tagOf(c)));
   if (fresh.length > 0) return fresh[rng.int(fresh.length)];
-  let best = candidates[0]!;
+  let best: T = candidates[0] as T;
   let bestAt = Infinity;
   for (const c of candidates) {
     const at = recent.lastIndexOf(tagOf(c));

@@ -109,11 +109,11 @@ export function tickSpecialists(ctx: SimContext): void {
       ctx.invalidateMods();
     }
     if (minute && s.at?.k === 'building' && s.status === null) addXp(ctx, id, ctx.balance.expedition.xp.leadPerMin);
-    if (s.faehrte < 3 && ctx.req(def.faehrte.steps[s.faehrte])) {
-      const step = s.faehrte;
+    if (s.faehrte < 3 && ctx.req(def.faehrte.steps[s.faehrte as 0 | 1 | 2])) {
+      const step = s.faehrte as 0 | 1 | 2;
       s.faehrte = (step + 1) as 1 | 2 | 3;
       ctx.setFlag('faehrte_' + id, s.faehrte);
-      ctx.apply(def.faehrte.rewards[step] ?? [], 'faehrte');
+      ctx.apply(def.faehrte.rewards[step], 'faehrte');
       ctx.emit({ type: 'specialist/faehrte', id, step: s.faehrte });
     }
   }

@@ -6,7 +6,7 @@ import type {
   NodeId, ResourceId, SimContext, SpecialistDef, SpecialistId,
 } from '../../core';
 import { generateRing, isCatchUpNode, isGuardian, isRingNode, ringLaunch } from './rings';
-import { OK, eventDef, ext, no, nodeDef, setExt, specialistFree, teamInfo } from './rt';
+import { OK, eventDef, ext, no, nodeDef, rt, setExt, specialistFree, teamInfo } from './rt';
 import { addXp, setStatus } from './specialists';
 
 type Cmd<T extends Command['type']> = CommandHandler<Extract<Command, { type: T }>>;
@@ -18,7 +18,8 @@ const ZIER = BLUEPRINT_IDS.filter((id) => id.startsWith('bp_zier_'));
 const TAG_LICHTSCHLOSS = 'lichtschloss';
 const TAG_IRRWEG = 'irrweg';
 const FORAYS_PER_FRAGMENT = 4;
-const FRAGMENTS_PER_BLUEPRINT = 3;
+const FRAGMENTS_PER_BLUEPRINT = 3;                  // CONTRACT-GAP: fragments have no state field; counted in ext.narrative.fragments
+const CLAIMED_KEPT = 12;
 const NOVELTY_EVERY = 4;                            // every 4th ring expedition brings a missing Fundstück for sure
 
 export const findExpedition = (ctx: SimContext, id: number): Expedition | undefined => ctx.state.expeditions.active.find((e) => e.id === id);
@@ -220,6 +221,13 @@ export function optionLock(ctx: SimContext, exp: Expedition, opt: EventOptionDef
   return null;
 }
 
+/** Lock per option, in order. An event is never a dead end: if content left every option locked, the first one opens. */
+export function optionLocks(ctx: SimContext, exp: Expedition, ev: ExpeditionEventDef): ('requirements' | 'supplies' | null)[] {
+  const locks: ('requirements' | 'supplies' | null)[] = ev.options.map((o) => optionLock(ctx, exp, o));
+  if (locks.length > 0 && !locks.includes(null)) locks[0] = null;
+  return locks;
+}
+
 const hadCheck = (ctx: SimContext, entry: Expedition['log'][number]): boolean =>
   !entry.success || eventDef(ctx, entry.event)?.options.find((o) => o.id === entry.option)?.check !== undefined;
 
@@ -295,7 +303,7 @@ function pickAuto(ctx: SimContext, exp: Expedition, ev: ExpeditionEventDef): Eve
   const want = exp.policy === 'selbst' ? undefined : ev.auto?.[exp.policy];
   const wanted = ev.options.find((o) => o.id === want);
   if (wanted && optionLock(ctx, exp, wanted) === null) return wanted;
-  return ev.options.find(isFree) ?? ev.options.find((o) => optionLock(ctx, exp, o) === null);
+  return ev.options.find(isFree) ?? ev.options.find((o) => optionLock(ctx, exp, o) === null) ?? ev.options[0];
 }
 
 /** A Vorgabe decides everything that is still open, in order, up to the first personal (manual) event. */
@@ -316,7 +324,7 @@ function autoDecide(ctx: SimContext, exp: Expedition): void {
 /** Arrival and return of everything that is due, in order. Runs every tick and once inside offline(). */
 export function stepExpeditions(ctx: SimContext): void {
   const now = ctx.tick;
-  for (const exp of [...ctx.state.expeditions.active]) {
+  for (const exp of ctx.state.expeditions.active) {
     if (exp.phase === 'outbound' && now >= exp.arriveTick) {
       exp.phase = 'inbound';                        // the team is already on its way back
       skipUnknown(ctx, exp);
@@ -407,6 +415,9 @@ export function claim(ctx: SimContext, exp: Expedition, auto: boolean): void {
   const B = balance.expedition;
   const at = X.active.indexOf(exp);
   if (at >= 0) X.active.splice(at, 1);
+  const kept = rt(ctx).claimed;
+  kept.push({ ...exp, log: exp.log.map((l) => ({ ...l })) });
+  if (kept.length > CLAIMED_KEPT) kept.shift();
   const def = nodeDef(ctx, exp.node);
   const tier = def?.tier ?? 1;
   const grant: Effect[] = [];
@@ -495,9 +506,9 @@ function checkChoose(ctx: SimContext, id: number, option: string): CommandResult
   const ev = currentEvent(ctx, exp);
   if (!ev) return no('nothing');
   const view = committedView(ctx, exp);
-  const opt = ev.options.find((o) => o.id === option);
-  if (!opt) return no('invalid');
-  const lock = optionLock(ctx, view, opt);
+  const at = ev.options.findIndex((o) => o.id === option);
+  if (at < 0) return no('invalid');
+  const lock = optionLocks(ctx, view, ev)[at];
   return lock ? no(lock) : OK;
 }
 
