@@ -1,69 +1,37 @@
-// Renderer core (ARCHITECTURE 13.2, 14.3). Foundation stub with the final signature: one WebGLRenderer, the shared
-// uniforms and data textures, a flat ground, a simple day/night rig, a pan/zoom/rotate camera, analytic picking,
-// reticle placement and the two injected layers. Owner: render-world replaces the internals (sky, water, Dämmer sheets,
-// gesture state machine, quality benchmark, cinematics, overlays).
+// Renderer core (ARCHITECTURE 13.2, 14.3): one WebGLRenderer, the shared uniforms and both data textures, sky, ground,
+// water, the Daemmer, camera and input, quality selection with the degradation ladder, context restore, cinematics.
+// The buildings and life layers are injected by src/render/index.ts.
 import * as THREE from 'three';
-import { DAY_TICKS, MAP_H, MAP_W, PHASE_START } from '../../core/constants';
-import { clamp, footprintRect, idx, inMap, phaseAt } from '../../core/grid';
+import { DAY_TICKS, MAP_H, MAP_W } from '../../core/constants';
+import { clamp, footprintRect, forEachCellInRadius } from '../../core/grid';
+import { DISTRICTS } from '../../core/ids';
 import type { DistrictId } from '../../core/ids';
 import { localRng } from '../../core/rng';
-import type { Rot } from '../../core/types';
 import type { EdictLook } from '../../core/content';
-import type { CameraState, GamePort, OverlayMode, PickResult, PlacementSpec, RenderPort, RenderStats } from '../../core/ports';
-import type { PlacementCheck } from '../../core/queries';
-import { GLSL_COMMON_FRAG, GLSL_COMMON_VERT, QUALITY, RENDER_ORDER, createSharedUniforms } from '../shared';
-import type { BuildingsLayer, FrameInfo, QualityConfig, RenderContext, RenderLayer } from '../shared';
-import { selectLod0, selectVisible, snapCell } from './lod';
+import type { CameraState, GamePort, OverlayMode, RenderPort, RenderStats } from '../../core/ports';
+import { QUALITY, createSharedUniforms } from '../shared';
+import type { BuildingsLayer, FrameInfo, RenderContext, RenderLayer } from '../shared';
+import { CellData } from './cells';
+import { neutralFx, shotOf } from './cinematics';
+import type { CineFx, Shot } from './cinematics';
+import { createControls } from './controls';
+import { LightField } from './lightField';
+import { selectLod0, selectVisibleFrustum } from './lod';
+import { createFog, createGround, createOverlayBatch, createPost, createSky, createWater } from './parts';
+import type { Post } from './parts';
+import { classifyBenchmark, createLadder, effectiveQuality, median, stepLadder } from './quality';
+import type { Preset } from './quality';
+import { ATTRACT_TICK, LAMP_TICK, applyEpilogue, dimTarget, emptyLook, lookAt, mixLook, pressureTarget, sunDirection, windowDayTick } from './rig';
+import type { Mood } from './rig';
+import { makeDetailTexture, makeMapTexture, makeNoiseTexture } from './textures';
 
-export { selectLod0, selectVisible, snapCell } from './lod';
+export { selectLod0, selectVisible, selectVisibleFrustum, snapCell, worldDrawCalls } from './lod';
 
-const GROUND_VERT = GLSL_COMMON_VERT + /* glsl */ `
-in vec3 position;
-out vec3 vWorld;
-void main() {
-  vWorld = position;
-  gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0);
-}`;
-
-const GROUND_FRAG = GLSL_COMMON_FRAG + /* glsl */ `
-uniform vec4 uRing;      // x, z, radius, strength
-uniform float uGrid;
-in vec3 vWorld;
-out vec4 outColor;
-vec3 terrainColor(int t) {
-  if (t == 1) return vec3(0.115, 0.135, 0.165);
-  if (t == 2) return vec3(0.07, 0.08, 0.10);
-  if (t == 3) return vec3(0.03, 0.09, 0.12);
-  if (t == 4) return vec3(0.17, 0.18, 0.21);
-  return vec3(0.03, 0.035, 0.05);
-}
-void main() {
-  vec2 xz = vWorld.xz;
-  vec2 inside = step(vec2(0.0), xz) * step(xz, vec2(128.0));
-  vec4 cell = texture(uCellTex, (floor(xz) + 0.5) * uInvMap) * inside.x * inside.y;
-  int packed = int(cell.r * 255.0 + 0.5);
-  int flags = int(cell.a * 255.0 + 0.5);
-  vec4 lf = al_lightField(xz) * inside.x * inside.y;
-  vec3 albedo = terrainColor(packed & 7);
-  albedo *= 0.9 + 0.2 * al_hash(floor(xz));
-  if ((flags & 4) != 0) albedo = mix(albedo, vec3(0.16, 0.14, 0.12), 0.7 * step(0.35, al_hash(floor(xz * 3.0))));
-  vec2 g = abs(fract(xz) - 0.5);
-  float line = smoothstep(0.47, 0.5, max(g.x, g.y));
-  albedo += vec3(0.05, 0.09, 0.11) * line * (0.25 + uGrid) * lf.g;
-  vec3 c = al_shade(albedo, vec3(0.0, 1.0, 0.0), vWorld, lf);
-  c *= 0.25 + 0.75 * lf.g;
-  float ringD = abs(length(xz - uRing.xy) - uRing.z);
-  c += uAccent * uRing.w * (1.0 - smoothstep(0.0, 0.18, ringD));
-  c = al_daemmer(c, vWorld, lf);
-  outColor = vec4(al_output(c, gl_FragCoord.xy), 1.0);
-}`;
-
-const MIN_DIST = 12;
-const MAX_DIST = 140;
-const PITCH_NEAR = (30 * Math.PI) / 180;
-const PITCH_FAR = (68 * Math.PI) / 180;
-
-interface Pointer { id: number; x: number; y: number; startX: number; startY: number; startMs: number }
+const N = MAP_W * MAP_H;
+const MAX_BUILDING_HEIGHT = 24;
+const OVERLAY_INDEX: Record<OverlayMode, number> = { none: 0, licht: 1, energie: 2, zuversicht: 3, druck: 4 };
+const NIGHT_LOOK_TICK = 1900;
+const BENCHMARK_MS = 2000;
 
 export async function createRendererCore(
   canvas: HTMLCanvasElement, game: GamePort, opts: { test: boolean; dpr?: number; timeOfDay?: number },
@@ -74,37 +42,56 @@ export async function createRendererCore(
   const renderer = new THREE.WebGLRenderer({ canvas, context: gl, antialias: false, alpha: false, stencil: false, powerPreference: 'high-performance' });
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace;      // al_output() encodes
   renderer.toneMapping = THREE.NoToneMapping;
+  renderer.info.autoReset = false;                             // a frame may consist of several passes
+  renderer.setClearColor(0x05070d, 1);
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(30, 1, 1, 600);
-  camera.matrixAutoUpdate = true;
+  const camera = new THREE.PerspectiveCamera(30, 1, 0.5, 1200);
   const uniforms = createSharedUniforms();
   const groups = { world: new THREE.Group(), buildings: new THREE.Group(), life: new THREE.Group(), fx: new THREE.Group(), overlay: new THREE.Group() };
   scene.add(groups.world, groups.buildings, groups.life, groups.fx, groups.overlay);
 
-  let cssW = canvas.clientWidth || 1;
-  let cssH = canvas.clientHeight || 1;
-  let requested: 'auto' | 'low' | 'medium' | 'high' = game.settings.quality;
+  // ---- state
+  let cssW = Math.max(1, canvas.clientWidth || 1);
+  let cssH = Math.max(1, canvas.clientHeight || 1);
+  let requested = game.settings.quality;
+  let ladder = createLadder(requested === 'auto' ? 'medium' : requested, requested === 'auto');
   let paused = false;
   let disposed = false;
-  let overlay: OverlayMode = 'none';
-  let visible: number[] = [];
+  let contextLost = false;
+  let overlayMode: OverlayMode = 'none';
+  let overlayAt = -1e9;
+  const visible: number[] = [];
   let lod0: number[] = [];
+  let lodKey = '';
   let lightVersion = -1;
+  let waveOrigin: { x: number; y: number } | null = null;
   let cellsDirty = true;
+  let cellsAgainAt = Infinity;
+  let cellsAgainAt2 = Infinity;
+  let lastWorld: unknown = null;
   let timeSec = 0;
-  let frameMs = 0;
-  const insets = { top: 0, right: 0, bottom: 0, left: 0 };
-
-  const cam: CameraState = { tx: MAP_W / 2, tz: MAP_H / 2, distance: 46, yaw: 0 };
-  let fly: { from: CameraState; to: CameraState; t: number; ms: number; done: () => void } | null = null;
-
-  const presetOf = (p: 'auto' | 'low' | 'medium' | 'high'): QualityConfig => QUALITY[p === 'auto' ? 'medium' : p];   // the boot benchmark arrives with render-world
+  let clockMs = 0;                                              // monotonic, advanced by frame dt (and wall time between frames for input)
+  let frameMs = 16.7;
+  let busyMs = 4;
+  let skipAcc = 0;
+  let stat = { calls: 0, triangles: 0 };
+  let edictLooks: ReadonlySet<EdictLook> = new Set();
+  let edictsDirty = true;
+  let mood: Mood = { flood: false, storm: false, shortage: false, dunkelstunde: false, gedaempft: false };
+  let moodAt = -1e9;
+  let starsUnlocked = false;
+  let nightWindow = 0;                                          // eased 0..1: inside the window night of an ending
+  let daemmerK = 1;
+  let firstLook = true;
+  let bench: { samples: number[]; until: number; done: (p: Preset) => void } | null = null;
+  const fx: CineFx = neutralFx({ exposure: 1, spark: 0, sparkRadius: 1, stars: 0, gold: 0, dim: 0, wave: 0, waveK: 0 });
+  let cine: { shot: Shot; t: number; done: () => void; cam: CameraState; ignited: boolean; beacon: { x: number; z: number } } | null = null;
 
   const rc: RenderContext = {
     renderer, scene, camera, game, uniforms, test: opts.test,
-    quality: presetOf(requested),
+    quality: effectiveQuality(ladder),
     groups,
-    cameraState: () => ({ ...cam }),
+    cameraState: () => ({ ...controls.rig.cur }),
     visibleChunks: () => visible,
     lod0Chunks: () => lod0,
     accentColor(district: DistrictId | null) {
@@ -122,13 +109,17 @@ export async function createRendererCore(
       return def ? def.style : 0;
     },
     edictLooks() {
-      const view = game.view;
-      const out = new Set<EdictLook>();
-      for (const id of view.state.edicts.active) {
-        const def = id ? view.content.edicts.find((e) => e.id === id) : undefined;
-        if (def) out.add(def.look);
+      if (edictsDirty) {
+        const view = game.view;
+        const out = new Set<EdictLook>();
+        for (const id of view.state.edicts.active) {
+          const def = id ? view.content.edicts.find((e) => e.id === id) : undefined;
+          if (def) out.add(def.look);
+        }
+        edictLooks = out;
+        edictsDirty = false;
       }
-      return out;
+      return edictLooks;
     },
     epilogue() {
       const view = game.view;
@@ -138,420 +129,464 @@ export async function createRendererCore(
     rng: (salt: string) => localRng(game.view.state.seed, 'render:' + salt),
   };
 
-  // ---- ground
-  const groundGeo = new THREE.BufferGeometry();
-  const M = 400;
-  groundGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-M, 0, -M, MAP_W + M, 0, -M, MAP_W + M, 0, MAP_H + M, -M, 0, MAP_H + M]), 3));
-  groundGeo.setIndex([0, 2, 1, 0, 3, 2]);
-  const groundUniforms = { ...uniforms, uRing: { value: new THREE.Vector4(0, 0, 0, 0) }, uGrid: { value: 0 } };
-  const groundMat = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: GROUND_VERT, fragmentShader: GROUND_FRAG, uniforms: groundUniforms as unknown as Record<string, THREE.IUniform> });
-  const ground = new THREE.Mesh(groundGeo, groundMat);
-  ground.frustumCulled = false;
-  ground.matrixAutoUpdate = false;
-  ground.renderOrder = RENDER_ORDER.ground;
-  groups.world.add(ground);
+  // ---- data and parts
+  const lightField = new LightField(uniforms.uLightTex.value.image.data as Uint8Array);
+  const cells = new CellData(uniforms.uCellTex.value.image.data as Uint8Array);
+  const auxTex = makeMapTexture(cells.aux, MAP_W, false);
+  const softTex = makeMapTexture(cells.soft, MAP_W, true);
+  const noiseTex = makeNoiseTexture();
+  const detailTex = makeDetailTexture();
+  const sky = createSky(uniforms, noiseTex);
+  const ground = createGround(uniforms, auxTex, softTex, detailTex);
+  const water = createWater(uniforms, noiseTex, auxTex);
+  const fog = createFog(uniforms, noiseTex, softTex);
+  const overlay = createOverlayBatch();
+  groups.world.add(sky.mesh, ground.mesh, water.mesh, ...fog.meshes);
+  groups.overlay.add(overlay.mesh);
+  for (const g of Object.values(groups)) g.matrixAutoUpdate = false;
+  let post: Post | null = null;
 
   const buildings = layers.buildings(rc);
   const life = layers.life(rc);
   const all: RenderLayer[] = [buildings, life];
 
+  const controls = createControls({
+    canvas, camera, game, test: opts.test, buildings, ground: ground.uniforms, overlay, camPos: uniforms.uCamPos.value,
+    onUserInput() { if (cine && cine.t > 1) endCinematic(); },
+  });
+
   // ---- data textures
-  function writeLight(): void {
-    const light = game.view.derived.light;
-    const data = uniforms.uLightTex.value.image.data as Uint8Array;
-    for (let i = 0, n = MAP_W * MAP_H; i < n; i++) {
-      data[i * 4] = light.level[i]! * 85;
-      data[i * 4 + 1] = light.explored[i]! ? 255 : 0;
-      data[i * 4 + 2] = 0;
-      data[i * 4 + 3] = 0;
+  const depth = new Uint8Array(N);
+  function writeDepth(): void {
+    const view = game.view;
+    depth.fill(255);
+    for (const [id, src] of view.derived.light.source) {
+      if (src.mode === 'aus' || src.mode === 'getrennt') continue;
+      const b = view.derived.buildingIndex.get(id);
+      const def = b ? view.content.buildings[b.type] : undefined;
+      if (!b || !def) continue;
+      const r = footprintRect(def.size, b.x, b.y, b.rot);
+      const radius = Math.max(src.spec.dim, src.spec.bright, src.spec.core);
+      const v = Math.min(254, Math.round((src.depth / 32) * 255));
+      forEachCellInRadius(r.x + r.w / 2, r.y + r.h / 2, radius, (_x, _y, i) => { if (v < depth[i]!) depth[i] = v; });
     }
-    uniforms.uLightTex.value.needsUpdate = true;
-    lightVersion = light.version;
+    lightField.setDepth(depth);
   }
-  function writeCells(): void {
+  function syncLight(instant: boolean): void {
+    const light = game.view.derived.light;
+    lightField.sync(light.level, light.explored, waveOrigin, instant);
+    waveOrigin = null;
+    writeDepth();
+    lightVersion = light.version;
+    if (instant) uploadLight();
+  }
+  function uploadLight(): void {
+    uniforms.uLightTex.value.needsUpdate = true;
+    cells.setSoftLight(lightField.soft);
+    softTex.needsUpdate = true;
+    fog.setChunks(lightField.darkPerChunk);
+  }
+  const rubble = new Uint8Array(N);
+  const blass = new Uint8Array(N);
+  const height = new Float32Array(N);
+  const glow = new Uint8Array(N);
+  const kerze: boolean[] = [];
+  function packCells(): void {
     const view = game.view;
     const world = view.derived.world;
-    const data = uniforms.uCellTex.value.image.data as Uint8Array;
-    for (let y = 0; y < MAP_H; y++) for (let x = 0; x < MAP_W; x++) {
-      const i = idx(x, y);
-      const terrain = world.terrain[i]!;
-      data[i * 4] = (terrain & 7) | ((world.district[i]! & 15) << 3);
-      data[i * 4 + 1] = Math.min(255, Math.round((buildings.topHeightAt(x, y) / 16) * 255));
-      data[i * 4 + 2] = 0;
-      data[i * 4 + 3] = (terrain === 2 ? 1 : 0) | (view.q.city.rubbleAt(x, y) ? 4 : 0);
+    const q = view.q.city;
+    for (let i = 0; i < N; i++) {
+      rubble[i] = world.rubble[i] ? (q.rubbleAt(i % MAP_W, Math.floor(i / MAP_W)) ? 1 : 0) : 0;
+      height[i] = buildings.topHeightAt(i % MAP_W, Math.floor(i / MAP_W));
     }
+    blass.fill(0);
+    for (const i of view.state.light.blass) if (i >= 0 && i < N) blass[i] = 1;
+    kerze.length = 0;
+    kerze.push(false);
+    for (const d of DISTRICTS) kerze.push(view.state.light.stimmung[d]?.mode === 'kerze');
+    glow.fill(0);
+    const level = view.derived.light.level;
+    for (const b of view.state.buildings.list) {
+      if (b.level < 1 || (b.state !== 'active' && b.state !== 'upgrading')) continue;
+      const def = view.content.buildings[b.type];
+      if (!def) continue;
+      const r = footprintRect(def.size, b.x, b.y, b.rot);
+      const cx = clamp(Math.floor(r.x + r.w / 2), 0, MAP_W - 1), cy = clamp(Math.floor(r.y + r.h / 2), 0, MAP_H - 1);
+      if (level[cy * MAP_W + cx]! < 1) continue;
+      const family = def.visual.family;
+      const v = family === 'light' ? 255 : family === 'habitat' || family === 'civic' ? 170 : family === 'deco' || family === 'green' ? 70 : 115;
+      for (let y = Math.max(0, r.y); y < Math.min(MAP_H, r.y + r.h); y++) for (let x = Math.max(0, r.x); x < Math.min(MAP_W, r.x + r.w); x++) glow[y * MAP_W + x] = v;
+    }
+    cells.pack({ terrain: world.terrain, district: world.district, rubble, blass, kerzeDistricts: kerze, height, glow });
     uniforms.uCellTex.value.needsUpdate = true;
+    auxTex.needsUpdate = true;
+    softTex.needsUpdate = true;
+    if (lastWorld !== world.terrain) { lastWorld = world.terrain; water.setCells(world.terrain); }
     cellsDirty = false;
   }
-
-  // ---- camera
-  const pitchOf = (d: number): number => PITCH_NEAR + (PITCH_FAR - PITCH_NEAR) * clamp((d - MIN_DIST) / (MAX_DIST - MIN_DIST), 0, 1);
-  function applyCamera(): void {
-    cam.distance = clamp(cam.distance, MIN_DIST, MAX_DIST);
-    cam.tx = clamp(cam.tx, -8, MAP_W + 8);
-    cam.tz = clamp(cam.tz, -8, MAP_H + 8);
-    const pitch = pitchOf(cam.distance);
-    const horizontal = Math.cos(pitch) * cam.distance;
-    camera.position.set(cam.tx + Math.sin(cam.yaw) * horizontal, Math.sin(pitch) * cam.distance, cam.tz + Math.cos(cam.yaw) * horizontal);
-    camera.lookAt(cam.tx, 0, cam.tz);
-    camera.updateMatrixWorld();
-    uniforms.uCamPos.value.copy(camera.position);
+  function applyDistricts(): void {
+    const defs = game.view.content.districts;
+    const c = new THREE.Color();
+    DISTRICTS.forEach((id, i) => {
+      const def = defs[id];
+      if (!def) return;
+      c.setHex(def.palette.ground);
+      const luma = Math.max(1e-4, c.r * 0.2126 + c.g * 0.7152 + c.b * 0.0722);
+      const k = 0.4167 / luma;
+      // half the hue of the hint at neutral brightness: a district is a mood, not a paint job
+      const half = (v: number): number => Math.min(0.8, 0.4167 + (v * k - 0.4167) * 0.5);
+      ground.uniforms.uDistrictTint.value[i + 1]!.setRGB(half(c.r), half(c.g), half(c.b));
+      ground.uniforms.uDistrictElev.value[i + 1] = def.elevation;
+    });
   }
-  const ndc = new THREE.Vector3();
-  const dir = new THREE.Vector3();
-  function groundAt(clientX: number, clientY: number): { x: number; z: number } | null {
-    const rect = canvas.getBoundingClientRect();
-    ndc.set(((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1, -(((clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1), 0.5).unproject(camera);
-    dir.copy(ndc).sub(camera.position);
-    if (dir.y >= -1e-6) return null;
-    const k = -camera.position.y / dir.y;
-    return { x: camera.position.x + dir.x * k, z: camera.position.z + dir.z * k };
-  }
-  function focusOnStart(): void {
+  const overlayValues = new Uint8Array(N);
+  function writeOverlay(): void {
     const view = game.view;
-    const beacon = view.state.buildings.list.find((b) => b.type === 'leuchtfeuer');
-    cam.tx = beacon ? beacon.x + 1.5 : MAP_W / 2;
-    cam.tz = beacon ? beacon.y + 1.5 : MAP_H / 2;
-    cam.distance = game.mode === 'attract' ? 58 : 44;
-    cam.yaw = game.mode === 'attract' ? 0.5 : 0;
-    fly = null;
-  }
-  function flyTo(s: Partial<CameraState>, ms = 600): Promise<void> {
-    if (fly) fly.done();
-    if (opts.test || game.settings.reducedMotion || ms <= 0) { Object.assign(cam, s); fly = null; applyCamera(); return Promise.resolve(); }
-    return new Promise<void>((resolve) => { fly = { from: { ...cam }, to: { ...cam, ...s }, t: 0, ms, done: resolve }; });
-  }
-
-  // ---- picking
-  function pick(clientX: number, clientY: number): PickResult | null {
-    const p = groundAt(clientX, clientY);
-    if (!p) return null;
-    const x = Math.floor(p.x);
-    const y = Math.floor(p.z);
-    if (!inMap(x, y)) return null;
-    const q = game.view.q.city;
-    const pickup = q.pickupAt(x, y);
-    if (pickup) return { k: 'pickup', id: pickup.id };
-    const b = q.buildingAt(x, y);
-    if (b) return { k: 'building', id: b.id };
-    const ruin = q.ruinAt(x, y);
-    if (ruin) return ruin.landmark ? { k: 'landmark', id: ruin.landmark } : { k: 'ruin', ruin: ruin.id };
-    return { k: 'cell', x, y };
-  }
-
-  // ---- placement (reticle mode; drag mode arrives with render-world)
-  const tapFns = new Set<(hit: PickResult, x: number, y: number) => void>();
-  const longFns = new Set<(hit: PickResult) => void>();
-  const gestureFns = new Set<(kind: 'pan' | 'zoom' | 'rotate') => void>();
-  const placeFns = new Set<(c: { x: number; y: number; rot: Rot; check: PlacementCheck }) => void>();
-  let placing: { spec: PlacementSpec; validate: (x: number, y: number, rot: Rot) => PlacementCheck; x: number; y: number; rot: Rot; check: PlacementCheck; key: string } | null = null;
-  let sweep: { onCells: (cells: number[]) => void; seen: Set<number> } | null = null;
-
-  function reticlePoint(): { x: number; y: number } {
-    const rect = canvas.getBoundingClientRect();
-    const w = rect.width - insets.left - insets.right;
-    const h = rect.height - insets.top - insets.bottom;
-    return { x: rect.left + insets.left + w / 2, y: rect.top + insets.top + h / 3 };
-  }
-  function updatePlacement(force: boolean): void {
-    const p = placing;
-    if (!p) return;
-    const def = game.view.content.buildings[p.spec.building];
-    if (!def) return;
-    const r = reticlePoint();
-    const g = groundAt(r.x, r.y);
-    if (!g) return;
-    const size = footprintRect(def.size, 0, 0, p.rot);
-    const snapped = snapCell(Math.round(g.x - size.w / 2), Math.round(g.z - size.h / 2), (x, y) => p.validate(x, y, p.rot));
-    const key = `${snapped.x},${snapped.y},${p.rot},${snapped.check.ok ? 1 : 0},${snapped.check.reason ?? ''}`;
-    if (!force && key === p.key) return;
-    p.x = snapped.x; p.y = snapped.y; p.check = snapped.check; p.key = key;
-    buildings.ghost.set(p.x, p.y, p.rot, p.check.ok, p.check.cells);
-    for (const fn of placeFns) fn({ x: p.x, y: p.y, rot: p.rot, check: p.check });
-  }
-  function bringUnderReticle(wx: number, wz: number): void {
-    const r = reticlePoint();
-    const g = groundAt(r.x, r.y);
-    if (!g) return;
-    cam.tx += wx - g.x;
-    cam.tz += wz - g.z;
-    applyCamera();
-  }
-
-  // ---- input
-  const pointers = new Map<number, Pointer>();
-  let moved = false;
-  let gesture: 'pan' | 'zoom' | 'rotate' | null = null;
-  let pinch: { dist: number; angle: number } | null = null;
-  let longTimer: ReturnType<typeof setTimeout> | null = null;
-  const clearLong = (): void => { if (longTimer !== null) { clearTimeout(longTimer); longTimer = null; } };
-  const pinchOf = (): { dist: number; angle: number } => {
-    const [a, b] = [...pointers.values()] as [Pointer, Pointer];
-    return { dist: Math.hypot(b.x - a.x, b.y - a.y), angle: Math.atan2(b.y - a.y, b.x - a.x) };
-  };
-  function onDown(ev: PointerEvent): void {
-    canvas.setPointerCapture?.(ev.pointerId);
-    pointers.set(ev.pointerId, { id: ev.pointerId, x: ev.clientX, y: ev.clientY, startX: ev.clientX, startY: ev.clientY, startMs: performance.now() });
-    fly?.done();
-    fly = null;
-    if (pointers.size === 1) {
-      moved = false;
-      gesture = null;
-      clearLong();
-      const { clientX, clientY } = ev;
-      longTimer = setTimeout(() => {
-        longTimer = null;
-        if (moved || pointers.size !== 1 || placing || sweep) return;
-        const hit = pick(clientX, clientY);
-        moved = true;                                           // the release must not also count as a tap
-        if (hit) for (const fn of longFns) fn(hit);
-      }, 450);
-    } else if (pointers.size === 2) {
-      clearLong();
-      moved = true;
-      pinch = pinchOf();
-    }
-  }
-  function onMove(ev: PointerEvent): void {
-    const p = pointers.get(ev.pointerId);
-    if (!p) return;
-    const prevX = p.x;
-    const prevY = p.y;
-    p.x = ev.clientX;
-    p.y = ev.clientY;
-    if (pointers.size === 1) {
-      if (!moved && Math.hypot(p.x - p.startX, p.y - p.startY) < 10) return;
-      moved = true;
-      clearLong();
-      if (sweep) {
-        const g = groundAt(p.x, p.y);
-        if (g && inMap(Math.floor(g.x), Math.floor(g.z))) {
-          const cell = idx(Math.floor(g.x), Math.floor(g.z));
-          if (!sweep.seen.has(cell)) { sweep.seen.add(cell); sweep.onCells([cell]); }
-        }
-        return;
+    if (overlayMode === 'none' || overlayMode === 'licht') { cells.setOverlay(null); softTex.needsUpdate = true; return; }
+    overlayValues.fill(0);
+    const world = view.derived.world;
+    if (overlayMode === 'energie') {
+      const rank = { getrennt: 40, aus: 100, gedimmt: 180, voll: 255 } as const;
+      for (const [id, src] of view.derived.light.source) {
+        const b = view.derived.buildingIndex.get(id);
+        const def = b ? view.content.buildings[b.type] : undefined;
+        if (!b || !def) continue;
+        const r = footprintRect(def.size, b.x, b.y, b.rot);
+        const v = rank[src.mode];
+        const radius = Math.max(1.5, src.spec.dim, src.spec.bright);
+        // a healthy neighbour never hides a source in trouble: the lower state wins where discs overlap
+        forEachCellInRadius(r.x + r.w / 2, r.y + r.h / 2, radius, (_x, _y, i) => { const cur = overlayValues[i]!; if (cur === 0 || v < cur) overlayValues[i] = v; });
       }
-      if ((ev.buttons & 6) !== 0) {                              // right / middle mouse drag rotates
-        if (!game.settings.rotationLock) { cam.yaw -= (p.x - prevX) * 0.006; gesture = 'rotate'; }
-      } else {
-        const a = groundAt(prevX, prevY);
-        const b = groundAt(p.x, p.y);
-        if (a && b) { cam.tx += a.x - b.x; cam.tz += a.z - b.z; gesture = gesture ?? 'pan'; }
+    } else if (overlayMode === 'zuversicht') {
+      const { gruen, kultur, rauch } = view.derived.aura;
+      const explored = view.derived.light.explored;
+      for (let i = 0; i < N; i++) {
+        if (!explored[i] || !world.district[i]) continue;
+        overlayValues[i] = clamp(Math.round(128 + (gruen[i]! + kultur[i]! - rauch[i]! * 1.5) * 14), 8, 255);
       }
-      applyCamera();
-    } else if (pointers.size === 2 && pinch) {
-      const now = pinchOf();
-      if (now.dist > 1 && pinch.dist > 1) cam.distance *= pinch.dist / now.dist;
-      let da = now.angle - pinch.angle;
-      if (da > Math.PI) da -= Math.PI * 2;
-      if (da < -Math.PI) da += Math.PI * 2;
-      if (!game.settings.rotationLock && Math.abs(da) > 0.02) { cam.yaw -= da; gesture = 'rotate'; } else gesture = gesture ?? 'zoom';
-      pinch = now;
-      applyCamera();
-    }
-  }
-  function onUp(ev: PointerEvent): void {
-    const p = pointers.get(ev.pointerId);
-    pointers.delete(ev.pointerId);
-    if (!p) return;
-    clearLong();
-    if (pointers.size < 2) pinch = null;
-    if (pointers.size > 0) return;
-    if (sweep) sweep.seen.clear();
-    if (!moved && performance.now() - p.startMs < 250 && ev.type === 'pointerup') {
-      if (placing) {
-        const g = groundAt(ev.clientX, ev.clientY);
-        if (g) bringUnderReticle(g.x, g.z);
-        updatePlacement(false);
-      } else {
-        const hit = pick(ev.clientX, ev.clientY);
-        if (hit) for (const fn of tapFns) fn(hit, ev.clientX, ev.clientY);
+    } else {
+      const byDistrict: number[] = [0];
+      for (const d of DISTRICTS) byDistrict.push(view.state.districts[d]?.state === 'open' ? clamp(Math.round(((view.q.light.pressure(d) - 0.4) / 1.6) * 255), 8, 255) : 0);
+      const level = view.derived.light.level;
+      for (let i = 0; i < N; i++) {
+        const p = byDistrict[world.district[i]!] ?? 0;
+        if (p > 0) overlayValues[i] = clamp(Math.round(p * (level[i]! > 0 ? 0.62 : 1)), 8, 255);   // the pressure sits in what is still dark
       }
-    } else if (gesture) {
-      const done = gesture;
-      for (const fn of gestureFns) fn(done);
     }
-    gesture = null;
+    cells.setOverlay(overlayValues);
+    softTex.needsUpdate = true;
   }
-  function onWheel(ev: WheelEvent): void {
-    ev.preventDefault();
-    const before = groundAt(ev.clientX, ev.clientY);
-    cam.distance *= Math.exp(clamp(ev.deltaY, -240, 240) * 0.0012);
-    applyCamera();
-    const after = groundAt(ev.clientX, ev.clientY);
-    if (before && after) { cam.tx += before.x - after.x; cam.tz += before.z - after.z; applyCamera(); }
-    for (const fn of gestureFns) fn('zoom');
-  }
-  const noMenu = (ev: Event): void => ev.preventDefault();
-  canvas.style.touchAction = 'none';
-  canvas.addEventListener('pointerdown', onDown);
-  canvas.addEventListener('pointermove', onMove);
-  canvas.addEventListener('pointerup', onUp);
-  canvas.addEventListener('pointercancel', onUp);
-  canvas.addEventListener('wheel', onWheel, { passive: false });
-  canvas.addEventListener('contextmenu', noMenu);
 
-  // ---- lighting rig (simple curve over the day clock)
-  const dayCol = { sun: new THREE.Color(1.0, 0.94, 0.82), sky: new THREE.Color(0.34, 0.42, 0.54), ground: new THREE.Color(0.14, 0.15, 0.17), fog: new THREE.Color(0x4b4273), clear: new THREE.Color(0x26375a) };
-  const nightCol = { sun: new THREE.Color(0.05, 0.07, 0.13), sky: new THREE.Color(0.05, 0.07, 0.12), ground: new THREE.Color(0.02, 0.025, 0.04), fog: new THREE.Color(0x120f26), clear: new THREE.Color(0x05070d) };
-  const clearColor = new THREE.Color();
-  function night01(): { night: number; day01: number } {
-    if (opts.timeOfDay !== undefined) {
-      const t = clamp(opts.timeOfDay, 0, 1) * DAY_TICKS;
-      return { night: nightAt(t % DAY_TICKS, phaseAt(Math.floor(t) % DAY_TICKS) === 'nacht'), day01: clamp(opts.timeOfDay, 0, 1) };
-    }
-    const clock = game.view.clock;
-    if (game.mode === 'attract') return { night: 0.86, day01: 0.75 };
-    return { night: nightAt(clock.tickInDay, clock.phase === 'nacht'), day01: clock.tickInDay / DAY_TICKS };
+  // ---- lighting rig
+  const look = emptyLook();
+  const target = emptyLook();
+  const lookB = emptyLook();
+  const sunDir = { x: 0, y: 1, z: 0 };
+  function pollMood(): void {
+    const view = game.view;
+    const flood = view.q.light.flood();
+    mood = {
+      flood: flood.active && flood.kind === 'flut',
+      storm: view.state.light.weather.today === 'sturm',
+      shortage: view.derived.energy.shortage,
+      dunkelstunde: view.q.light.dunkelstunde().active,
+      gedaempft: rc.edictLooks().has('gedaempft'),
+    };
+    starsUnlocked = view.state.unlocks.features.includes('stars');
   }
-  function nightAt(t: number, isNight: boolean): number {
-    if (isNight) return 1;
-    if (t >= PHASE_START.morgengrauen) return 1 - (t - PHASE_START.morgengrauen) / (DAY_TICKS - PHASE_START.morgengrauen);
-    if (t >= PHASE_START.daemmerung && t < PHASE_START.nacht) return (t - PHASE_START.daemmerung) / (PHASE_START.nacht - PHASE_START.daemmerung);
-    return 0;
-  }
-  function applyRig(n: number, day01: number): void {
-    uniforms.uNight.value = n;
-    uniforms.uSunColor.value.copy(dayCol.sun).lerp(nightCol.sun, n);
-    uniforms.uSkyColor.value.copy(dayCol.sky).lerp(nightCol.sky, n);
-    uniforms.uGroundColor.value.copy(dayCol.ground).lerp(nightCol.ground, n);
-    uniforms.uFogColor.value.copy(dayCol.fog).lerp(nightCol.fog, n);
-    const a = day01 * Math.PI * 2;
-    uniforms.uSunDir.value.set(Math.cos(a) * 0.6, 0.55 + 0.35 * (1 - n), 0.45).normalize();
-    uniforms.uPressure.value = n;
-    uniforms.uExposure.value = 1.15 + 0.5 * n;
-    uniforms.uEmissiveBoost.value = 1 + 0.8 * n;
+  function applyRig(alpha: number, dtSec: number): FrameInfo {
+    const view = game.view;
+    const clock = view.clock;
     const epilogue = rc.epilogue();
-    uniforms.uDaemmer.value = epilogue && !epilogue.daemmer ? 0 : 1;
-    uniforms.uAccent.value.setHex(rc.accentColor(null));
-    clearColor.copy(dayCol.clear).lerp(nightCol.clear, n);
-    renderer.setClearColor(clearColor, 1);
+    const attract = game.mode === 'attract';
+    let tick: number;
+    if (opts.timeOfDay !== undefined) tick = clamp(opts.timeOfDay, 0, 1) * DAY_TICKS;
+    else if (attract) tick = ATTRACT_TICK;
+    else tick = clock.tickInDay + (view.state.time.hold || view.state.time.paused ? 0 : clamp(alpha, 0, 1));
+    const snap = opts.test || firstLook;
+    const ease = (rate: number): number => (snap ? 1 : 1 - Math.exp(-dtSec * rate));
+    if (epilogue?.night === 'window' && opts.timeOfDay === undefined && !attract) {
+      nightWindow += ((clock.phase === 'nacht' ? 1 : 0) - nightWindow) * ease(0.9);
+      lookAt(windowDayTick(tick), target);
+      if (nightWindow > 0.001) mixLook(target, lookAt(NIGHT_LOOK_TICK, lookB), nightWindow, target);
+      sunDirection(nightWindow > 0.5 ? NIGHT_LOOK_TICK : windowDayTick(tick), sunDir);
+    } else {
+      nightWindow = 0;
+      lookAt(tick, target);
+      sunDirection(tick, sunDir);
+    }
+    const goldByFx = fx.gold > 0.001;
+    if (epilogue || goldByFx) {
+      const dunkel = mood.dunkelstunde ? 1 : nightWindow;
+      if (goldByFx && epilogue?.sky !== 'gold') {
+        applyEpilogue(mixLook(target, target, 0, lookB), 'gold', epilogue ? epilogue.daemmer : true, starsUnlocked, dunkel);
+        if (epilogue) applyEpilogue(target, epilogue.sky, epilogue.daemmer, starsUnlocked, dunkel);
+        mixLook(target, lookB, fx.gold, target);
+      } else applyEpilogue(target, epilogue ? epilogue.sky : 'normal', epilogue ? epilogue.daemmer : true, starsUnlocked, dunkel);
+    } else applyEpilogue(target, 'normal', true, starsUnlocked, 0);
+    mixLook(look, target, ease(2.5), look);
+    firstLook = false;
+
+    const u = uniforms;
+    u.uNight.value = look.night;
+    u.uSunColor.value.setRGB(look.sun[0], look.sun[1], look.sun[2]);
+    u.uSkyColor.value.setRGB(look.sky[0], look.sky[1], look.sky[2]);
+    u.uGroundColor.value.setRGB(look.ground[0], look.ground[1], look.ground[2]);
+    u.uFogColor.value.setRGB(look.fog[0], look.fog[1], look.fog[2]);
+    const k = ease(2.5);
+    u.uSunDir.value.set(u.uSunDir.value.x + (sunDir.x - u.uSunDir.value.x) * k, u.uSunDir.value.y + (sunDir.y - u.uSunDir.value.y) * k, u.uSunDir.value.z + (sunDir.z - u.uSunDir.value.z) * k).normalize();
+    u.uPressure.value += (pressureTarget(look.night, mood) - u.uPressure.value) * ease(0.8);
+    u.uDim.value += (clamp(dimTarget(look.night, mood) + fx.dim, 0, 1) - u.uDim.value) * ease(0.7);
+    daemmerK += ((epilogue && !epilogue.daemmer ? 0 : 1) - daemmerK) * ease(0.35);
+    if (Math.abs(daemmerK - Math.round(daemmerK)) < 0.004) daemmerK = Math.round(daemmerK);
+    u.uDaemmer.value = daemmerK;
+    u.uDesat.value = look.desat;
+    u.uExposure.value = look.exposure * fx.exposure;
+    u.uEmissiveBoost.value = look.emissive;
+    u.uFogParams.value.set(0.38, 0.34, 0.62, look.haze);
+    u.uAccent.value.setHex(rc.accentColor(null));
+    sky.uniforms.uZenith.value.setRGB(look.zenith[0], look.zenith[1], look.zenith[2]);
+    sky.uniforms.uHorizon.value.setRGB(look.horizon[0], look.horizon[1], look.horizon[2]);
+    water.uniforms.uZenith.value.copy(sky.uniforms.uZenith.value);
+    water.uniforms.uHorizon.value.copy(sky.uniforms.uHorizon.value);
+    // the lamp in the east: a few blinks around 03:12, every night
+    const lampWindow = 1 - clamp(Math.abs(tick - LAMP_TICK) / 26, 0, 1);
+    const blink = lampWindow > 0 ? (((timeSec * 0.9) % 1) < 0.32 ? 1 : 0) * Math.min(1, lampWindow * 4) : 0;
+    const ceiling = starsUnlocked || epilogue?.sky === 'stars' ? 0.3 : 1;
+    sky.uniforms.uSkyFx.value.set((look.stars + fx.stars) * (mood.gedaempft ? 1.35 : 1), ceiling, 0.07 + 0.1 * look.night + 0.25 * fx.gold, blink * look.night);
+    return { dtMs: dtSec * 1000, alpha, timeSec, dayPhase01: (((tick % DAY_TICKS) + DAY_TICKS) % DAY_TICKS) / DAY_TICKS, night01: look.night };
+  }
+
+  // ---- quality
+  function pixelRatio(): number {
+    const device = opts.dpr ?? (typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1);
+    return Math.max(0.5, Math.min(device, QUALITY[ladder.preset].pixelRatioCap) * ladder.scale);
+  }
+  function applySize(): void {
+    renderer.setPixelRatio(pixelRatio());
+    renderer.setSize(cssW, cssH, false);
+    controls.resize(cssW, cssH);
+    if (post) post.setSize(canvas.width, canvas.height);
+  }
+  function applyQuality(presetChanged: boolean): void {
+    rc.quality = effectiveQuality(ladder);
+    ground.uniforms.uShadowTaps.value = rc.quality.shadowTaps;
+    if (rc.quality.bloom && !post) { post = createPost(); post.compile(renderer); }
+    if (!rc.quality.bloom && post) { post.dispose(); post = null; }
+    applySize();
+    lodKey = '';
+    if (presetChanged) for (const l of all) l.setQuality(rc.quality);
+  }
+  function runBenchmark(): Promise<Preset> {
+    return new Promise<Preset>((resolve) => {
+      const before = ladder;
+      ladder = createLadder('medium', false);
+      applyQuality(before.preset !== 'medium');
+      bench = { samples: [], until: performance.now() + BENCHMARK_MS, done: resolve };
+    });
+  }
+  const px = new Uint8Array(4);
+  function finishBenchmark(): void {
+    const b = bench;
+    if (!b) return;
+    bench = null;
+    b.done(b.samples.length >= 5 ? classifyBenchmark(median(b.samples.slice(2))) : 'medium');
+  }
+  function benchSample(t0: number): void {
+    const b = bench;
+    if (!b) return;
+    gl!.readPixels(0, 0, 1, 1, gl!.RGBA, gl!.UNSIGNED_BYTE, px);        // forces the GPU to finish the frame
+    const t1 = performance.now();
+    b.samples.push(t1 - t0);
+    if (t1 >= b.until) finishBenchmark();
+  }
+  const benchRunning = (): boolean => bench !== null;
+  async function resolveAuto(driveFrames: boolean): Promise<void> {
+    const pending = runBenchmark();
+    if (driveFrames) {
+      // behind the boot screen nobody calls frame(): drive it here (timer fallback for hidden tabs, where rAF sleeps)
+      const giveUp = performance.now() + BENCHMARK_MS + 1500;
+      let last = performance.now();
+      while (benchRunning() && !disposed && performance.now() < giveUp) {
+        await new Promise<void>((r) => {
+          let fired = false;
+          const go = (): void => { if (!fired) { fired = true; r(); } };
+          requestAnimationFrame(go);
+          setTimeout(go, 50);
+        });
+        const t = performance.now();
+        port.frame(0, t - last);
+        last = t;
+      }
+      finishBenchmark();
+    }
+    const preset = await pending;
+    if (requested !== 'auto' || disposed) return;
+    const changed = preset !== ladder.preset;
+    ladder = createLadder(preset, true);
+    applyQuality(changed);
+  }
+
+  // ---- cinematics
+  function beaconCentre(): { x: number; z: number } {
+    const view = game.view;
+    const b = view.state.buildings.list.find((q) => q.type === 'leuchtfeuer');
+    const def = b ? view.content.buildings[b.type] : undefined;
+    if (b && def) { const r = footprintRect(def.size, b.x, b.y, b.rot); return { x: r.x + r.w / 2, z: r.y + r.h / 2 }; }
+    return { x: controls.rig.cur.tx, z: controls.rig.cur.tz };
+  }
+  function endCinematic(): void {
+    const c = cine;
+    if (!c) return;
+    cine = null;
+    c.shot.frame(c.shot.duration, c.cam, fx);
+    controls.rig.set(c.cam);
+    neutralFx(fx);
+    ground.uniforms.uSpark.value.z = 0;
+    ground.uniforms.uWave.value.w = 0;
+    controls.setPitch(null, opts.test);
+    controls.locked.value = false;
+    if (lightField.busy && !c.ignited) syncLight(true);
+    c.done();
+  }
+  function stepCinematic(dtSec: number): void {
+    const c = cine;
+    if (!c) return;
+    c.t += dtSec;
+    if (c.shot.ignite && !c.ignited && c.t >= c.shot.ignite.at) {
+      c.ignited = true;
+      lightField.replay({ x: c.beacon.x, y: c.beacon.z }, c.shot.ignite.speed);
+      uploadLight();
+    }
+    if (c.t >= c.shot.duration) { endCinematic(); return; }
+    const pitch = c.shot.frame(c.t, c.cam, fx);
+    controls.rig.set(c.cam);
+    controls.setPitch(pitch, true);
+    ground.uniforms.uSpark.value.set(c.beacon.x, c.beacon.z, fx.spark, fx.sparkRadius);
+    ground.uniforms.uWave.value.set(c.beacon.x, c.beacon.z, fx.wave, fx.waveK);
   }
 
   // ---- lifecycle
-  function applySize(): void {
-    const cap = rc.quality.pixelRatioCap;
-    const dpr = Math.min(opts.dpr ?? (window.devicePixelRatio || 1), cap);
-    renderer.setPixelRatio(dpr);
-    renderer.setSize(cssW, cssH, false);
-    camera.aspect = cssW / Math.max(1, cssH);
-    camera.updateProjectionMatrix();
-  }
   function rebuildAll(): void {
+    edictsDirty = true;
+    firstLook = true;
+    daemmerK = rc.epilogue() && !rc.epilogue()!.daemmer ? 0 : 1;
     for (const l of all) l.rebuild();
-    writeLight();
-    writeCells();
-    focusOnStart();
-    applyCamera();
+    waveOrigin = null;
+    syncLight(true);
+    applyDistricts();
+    packCells();
+    pollMood();
+    writeOverlay();
+    controls.setAttract(game.mode === 'attract');
+    controls.focusStart();
   }
   const offEvents = game.events.onAny((ev) => {
     for (const l of all) l.onEvent(ev);
-    if (ev.type.startsWith('building/') || ev.type.startsWith('rubble/') || ev.type.startsWith('ruin/') || ev.type.startsWith('district/')) cellsDirty = true;
+    const t = ev.type;
+    if (t === 'light/changed') { if (ev.from) waveOrigin = { x: ev.from.x + 0.5, y: ev.from.y + 0.5 }; }
+    else if (t === 'edict/changed') { edictsDirty = true; moodAt = -1e9; }
+    else if (t === 'district/opened') { controls.refreshBounds(); cellsDirty = true; }
+    if (t.startsWith('building/') || t.startsWith('rubble/') || t.startsWith('ruin/') || t.startsWith('landmark/') || t.startsWith('megaproject/') || t === 'light/stimmung' || t === 'light/source' || t === 'game/loaded' || t === 'game/started') cellsDirty = true;
+    if (t.startsWith('light/') || t.startsWith('flood/') || t.startsWith('weather/') || t === 'story/ending') moodAt = -1e9;
   });
   const offApp = game.app.onAny((ev) => {
-    if (ev.type === 'app/simReplaced') { placing = null; buildings.ghost.end(); sweep = null; rebuildAll(); }
-    else if (ev.type === 'app/settings') { if (ev.settings.quality !== requested) port.setQuality(ev.settings.quality); }
+    if (ev.type === 'app/simReplaced') {
+      if (cine) endCinematic();
+      controls.reset();
+      rebuildAll();
+    } else if (ev.type === 'app/settings') {
+      if (ev.settings.quality !== requested) port.setQuality(ev.settings.quality);
+    }
   });
+  function onContextLost(ev: Event): void { ev.preventDefault(); contextLost = true; }
+  function onContextRestored(): void {
+    contextLost = false;
+    for (const tex of [uniforms.uLightTex.value, uniforms.uCellTex.value, auxTex, softTex, noiseTex, detailTex]) tex.needsUpdate = true;
+    if (post) { post.dispose(); post = null; }
+    applyQuality(false);
+    for (const l of all) l.rebuild();
+    syncLight(true);
+    cellsDirty = true;
+    lastWorld = null;
+  }
+  canvas.addEventListener('webglcontextlost', onContextLost);
+  canvas.addEventListener('webglcontextrestored', onContextRestored);
+
+  const vp = new THREE.Matrix4();
+  function drawFrame(alpha: number, dtMs: number): void {
+    const t0 = performance.now();
+    const dtSec = dtMs / 1000;
+    timeSec += dtSec;
+    clockMs = t0;
+    uniforms.uTime.value = timeSec % 3600;
+
+    stepCinematic(dtSec);
+    controls.update(dtSec, clockMs);
+    sky.setCamera(camera);
+    if (clockMs - moodAt > 500) { moodAt = clockMs; pollMood(); }
+    const info = applyRig(alpha, dtSec);
+
+    vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    selectVisibleFrustum(vp.elements, MAX_BUILDING_HEIGHT, visible);
+    const cur = controls.rig.cur;
+    const key = `${visible.length}:${visible[0] ?? -1}:${visible[visible.length - 1] ?? -1}:${Math.floor(cur.tx / 4)}:${Math.floor(cur.tz / 4)}:${cur.distance > rc.quality.lod0Distance ? 1 : 0}`;
+    if (key !== lodKey) { lodKey = key; lod0 = selectLod0(visible, cur, rc.quality); }
+
+    for (const l of all) l.update(info);
+
+    if (game.view.derived.light.version !== lightVersion) syncLight(false);
+    if (lightField.step(dtSec)) uploadLight();
+    if (cellsDirty) { packCells(); cellsAgainAt = clockMs + 400; cellsAgainAt2 = clockMs + 1600; }
+    else if (clockMs >= cellsAgainAt) { cellsAgainAt = cellsAgainAt2; cellsAgainAt2 = Infinity; packCells(); }   // the buildings layer batches incrementally: pick up its heights
+    if (overlayMode !== 'none' && overlayMode !== 'licht' && clockMs - overlayAt > 500) { overlayAt = clockMs; writeOverlay(); }
+    fog.setSheets(rc.quality.fogSheets, daemmerK > 0.004);
+
+    renderer.info.reset();
+    if (post) post.render(renderer, scene, camera);
+    else { renderer.setRenderTarget(null); renderer.render(scene, camera); }
+    stat = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles };
+    if (bench) benchSample(t0);
+    busyMs += (performance.now() - t0 - busyMs) * 0.1;
+  }
 
   const port: RenderPort = {
     frame(alpha, dtMs) {
-      if (disposed || paused) return;
-      const t0 = performance.now();
-      timeSec += dtMs / 1000;
-      uniforms.uTime.value = timeSec;
-      if (fly) {
-        fly.t = Math.min(1, fly.t + dtMs / fly.ms);
-        const e = fly.t * fly.t * (3 - 2 * fly.t);
-        cam.tx = fly.from.tx + (fly.to.tx - fly.from.tx) * e;
-        cam.tz = fly.from.tz + (fly.to.tz - fly.from.tz) * e;
-        cam.distance = fly.from.distance + (fly.to.distance - fly.from.distance) * e;
-        cam.yaw = fly.from.yaw + (fly.to.yaw - fly.from.yaw) * e;
-        if (fly.t >= 1) { const done = fly.done; fly = null; done(); }
-      } else if (game.mode === 'attract' && !opts.test) cam.yaw += dtMs * 0.00002;
-      applyCamera();
-      const { night, day01 } = night01();
-      applyRig(night, day01);
-      visible = selectVisible(cam);
-      lod0 = selectLod0(visible, cam, rc.quality);
-      const info: FrameInfo = { dtMs, alpha, timeSec, dayPhase01: day01, night01: night };
-      for (const l of all) l.update(info);
-      if (game.view.derived.light.version !== lightVersion) writeLight();
-      if (cellsDirty) writeCells();
-      groundUniforms.uGrid.value = placing ? 1 : 0;
-      updatePlacement(false);
-      renderer.render(scene, camera);
-      frameMs = frameMs * 0.9 + (performance.now() - t0) * 0.1;
-    },
-    resize(w, h) { cssW = Math.max(1, w); cssH = Math.max(1, h); applySize(); },
-    setPaused(p) { paused = p; },
-    camera: {
-      get: () => ({ ...cam }),
-      set(s) { Object.assign(cam, s); fly = null; applyCamera(); },
-      flyTo,
-      focusCell: (x, y, distance) => flyTo({ tx: x + 0.5, tz: y + 0.5, ...(distance !== undefined ? { distance } : {}) }),
-      compass(to) {
-        const quarter = Math.PI / 2;
-        const target = to === 'north' ? Math.round(cam.yaw / (Math.PI * 2)) * Math.PI * 2 : (Math.floor(cam.yaw / quarter + 1e-6) + 1) * quarter;
-        return flyTo({ yaw: target }, 350);
-      },
-      setInsets(px) { Object.assign(insets, px); },
-    },
-    onTap(fn) { tapFns.add(fn); return () => { tapFns.delete(fn); }; },
-    onLongPress(fn) { longFns.add(fn); return () => { longFns.delete(fn); }; },
-    onCameraGesture(fn) { gestureFns.add(fn); return () => { gestureFns.delete(fn); }; },
-    pick,
-    project(wx, wy, wz) {
-      ndc.set(wx, wy, wz).project(camera);
-      const rect = canvas.getBoundingClientRect();
-      return { x: rect.left + (ndc.x * 0.5 + 0.5) * rect.width, y: rect.top + (-ndc.y * 0.5 + 0.5) * rect.height, visible: ndc.z > -1 && ndc.z < 1 && Math.abs(ndc.x) <= 1 && Math.abs(ndc.y) <= 1 };
-    },
-    placement: {
-      begin(spec, validate) {
-        const rot = spec.rot;
-        placing = { spec, validate, x: spec.at?.x ?? 0, y: spec.at?.y ?? 0, rot, check: validate(spec.at?.x ?? 0, spec.at?.y ?? 0, rot), key: '' };
-        buildings.ghost.begin({ building: spec.building, level: spec.level });
-        if (spec.at) {
-          const def = game.view.content.buildings[spec.building];
-          const r = footprintRect(def?.size ?? [1, 1], spec.at.x, spec.at.y, rot);
-          bringUnderReticle(r.x + r.w / 2, r.y + r.h / 2);
+      if (disposed || paused || contextLost) return;
+      const realtime = !opts.test && !bench;
+      if (realtime && dtMs > 0) {
+        frameMs += (Math.min(dtMs, 250) - frameMs) * 0.08;
+        // step 5 of the ladder: the renderer caps itself to 30 fps (Settings.fps = 30 is applied by the host loop)
+        if (ladder.fpsCap === 30 && game.settings.fps === 60) {
+          skipAcc += dtMs;
+          if (skipAcc < 1000 / 30 - 2) return;
+          dtMs = skipAcc;
+          skipAcc = 0;
         }
-        updatePlacement(true);
-      },
-      cell() {
-        if (!placing) return { x: 0, y: 0, rot: 0, check: { ok: false, reason: 'invalid', rect: { x: 0, y: 0, w: 0, h: 0 }, cells: [] } };
-        return { x: placing.x, y: placing.y, rot: placing.rot, check: placing.check };
-      },
-      rotate() { if (placing) { placing.rot = ((placing.rot + 1) % 4) as Rot; updatePlacement(true); } },
-      moveTo(x, y) {
-        if (!placing) return;
-        const def = game.view.content.buildings[placing.spec.building];
-        const r = footprintRect(def?.size ?? [1, 1], x, y, placing.rot);
-        bringUnderReticle(r.x + r.w / 2, r.y + r.h / 2);
-        updatePlacement(true);
-      },
-      onChange(fn) { placeFns.add(fn); return () => { placeFns.delete(fn); }; },
-      setLightPreview(light) {
-        const p = placing;
-        const def = p ? game.view.content.buildings[p.spec.building] : undefined;
-        if (!light || !p || !def) { groundUniforms.uRing.value.set(0, 0, 0, 0); return; }
-        const r = footprintRect(def.size, p.x, p.y, p.rot);
-        groundUniforms.uRing.value.set(r.x + r.w / 2, r.y + r.h / 2, light.radius, light.connected ? 0.5 : 0.2);
-      },
-      end() { placing = null; buildings.ghost.end(); groundUniforms.uRing.value.set(0, 0, 0, 0); },
+        if (stepLadder(ladder, { frameMs: ladder.fpsCap === 30 && game.settings.fps === 60 ? Math.max(frameMs, dtMs) : frameMs, busyMs, dtSec: Math.min(dtMs, 250) / 1000, userFps: game.settings.fps })) {
+          const before = rc.quality.preset;
+          applyQuality(ladder.preset !== before);
+        }
+      }
+      drawFrame(alpha, dtMs);
+      if (opts.test) frameMs = busyMs;
     },
-    sweep: {
-      begin(onCells) { sweep = { onCells, seen: new Set() }; },
-      end() { sweep = null; },
-    },
-    select(target) { buildings.setSelection(target); },
-    setOverlay(mode) { overlay = mode; void overlay; },
-    setRange(preview) {
-      if (preview) groundUniforms.uRing.value.set(preview.x + 0.5, preview.y + 0.5, preview.radius, 0.5);
-      else groundUniforms.uRing.value.set(0, 0, 0, 0);
-    },
+    resize(w, h) { cssW = Math.max(1, Math.round(w)); cssH = Math.max(1, Math.round(h)); applySize(); },
+    setPaused(p) { paused = p; },
+    camera: controls.cameraApi,
+    onTap: controls.onTap,
+    onLongPress: controls.onLongPress,
+    onCameraGesture: controls.onCameraGesture,
+    pick: controls.pick,
+    project: controls.project,
+    placement: controls.placementApi,
+    sweep: controls.sweepApi,
+    select: controls.select,
+    setOverlay(mode) { overlayMode = mode; ground.uniforms.uOverlay.value = OVERLAY_INDEX[mode] ?? 0; overlayAt = clockMs; writeOverlay(); },
+    setRange: controls.setRange,
     thumbnail: (req) => buildings.thumbnail(req),
     capturePhoto() {
-      renderer.render(scene, camera);
+      if (!disposed && !contextLost) drawFrame(0, 0);
       return new Promise<Uint8Array>((resolve, reject) => {
         canvas.toBlob((blob) => {
           if (!blob) { reject(new Error('capture failed')); return; }
@@ -559,39 +594,80 @@ export async function createRendererCore(
         }, 'image/png');
       });
     },
-    cinematic() { return Promise.resolve(); },                    // camera paths arrive with render-world
+    cinematic(id) {
+      if (cine) endCinematic();
+      const beacon = beaconCentre();
+      const shot = shotOf(id, { ...controls.rig.cur }, beacon);
+      const cam = { ...controls.rig.cur };
+      if (opts.test) {                                             // test mode: cut to the end of the shot
+        shot.frame(shot.duration, cam, fx);
+        neutralFx(fx);
+        controls.rig.set(cam);
+        controls.applyCamera();
+        return Promise.resolve();
+      }
+      if (game.settings.reducedMotion) {
+        // reduced motion: a cross-fade and a camera cut instead of the flight
+        const end = { ...cam };
+        shot.frame(shot.duration, end, fx);
+        neutralFx(fx);
+        const fade: Shot = {
+          duration: 1.3,
+          frame(t, c, f) { if (t >= 0.65) Object.assign(c, end); f.exposure = Math.abs(t - 0.65) / 0.65; return null; },
+        };
+        return new Promise<void>((resolve) => { controls.locked.value = true; cine = { shot: fade, t: 0, done: resolve, cam, ignited: true, beacon }; });
+      }
+      return new Promise<void>((resolve) => {
+        controls.locked.value = true;
+        if (shot.ignite) { lightField.replay({ x: beacon.x, y: beacon.z }, 1e-4); uploadLight(); }   // dark until the ignition
+        cine = { shot, t: 0, done: resolve, cam, ignited: !shot.ignite, beacon };
+      });
+    },
     setQuality(preset) {
       requested = preset;
-      rc.quality = presetOf(preset);
-      for (const l of all) l.setQuality(rc.quality);
-      applySize();
+      if (preset === 'auto') {
+        if (opts.test) { const changed = ladder.preset !== 'medium'; ladder = createLadder('medium', true); applyQuality(changed); }
+        else void resolveAuto(false);
+        return;
+      }
+      const changed = ladder.preset !== preset;
+      ladder = createLadder(preset, false);
+      applyQuality(changed);
     },
     stats(): RenderStats {
       const info = renderer.info;
       return {
-        preset: rc.quality.preset, fpsCap: game.settings.fps, drawCalls: info.render.calls, triangles: info.render.triangles,
-        programs: info.programs?.length ?? 0, textures: info.memory.textures, geometries: info.memory.geometries, frameMs, scale: 1,
+        preset: ladder.preset, fpsCap: game.settings.fps === 30 || ladder.fpsCap === 30 ? 30 : 60,
+        drawCalls: stat.calls, triangles: stat.triangles, programs: info.programs?.length ?? 0,
+        textures: info.memory.textures, geometries: info.memory.geometries, frameMs, scale: ladder.scale,
       };
     },
     dispose() {
       if (disposed) return;
+      if (cine) endCinematic();
       disposed = true;
-      offEvents(); offApp(); clearLong();
-      canvas.removeEventListener('pointerdown', onDown);
-      canvas.removeEventListener('pointermove', onMove);
-      canvas.removeEventListener('pointerup', onUp);
-      canvas.removeEventListener('pointercancel', onUp);
-      canvas.removeEventListener('wheel', onWheel);
-      canvas.removeEventListener('contextmenu', noMenu);
+      offEvents(); offApp();
+      canvas.removeEventListener('webglcontextlost', onContextLost);
+      canvas.removeEventListener('webglcontextrestored', onContextRestored);
+      controls.dispose();
       for (const l of all) l.dispose();
-      groundGeo.dispose(); groundMat.dispose();
+      sky.dispose(); ground.dispose(); water.dispose(); fog.dispose(); overlay.dispose(); post?.dispose();
+      auxTex.dispose(); softTex.dispose(); noiseTex.dispose(); detailTex.dispose();
       uniforms.uLightTex.value.dispose(); uniforms.uCellTex.value.dispose();
       renderer.dispose();
     },
   };
 
-  applySize();
+  // ---- boot: layers, shaders behind the boot screen, first state, benchmark
+  applyQuality(false);
   for (const l of all) await l.init();
   rebuildAll();
+  const hidden: THREE.Object3D[] = [];
+  scene.traverse((o) => { if (!o.visible) { hidden.push(o); o.visible = true; } });   // compile every program now, not at first use
+  try {
+    if (renderer.extensions.has('KHR_parallel_shader_compile')) await renderer.compileAsync(scene, camera);
+    else renderer.compile(scene, camera);
+  } finally { for (const o of hidden) o.visible = false; }
+  if (requested === 'auto' && !opts.test) await resolveAuto(true);
   return port;
 }
