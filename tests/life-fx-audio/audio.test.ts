@@ -216,7 +216,7 @@ function fakeAudio(): { ctor: new () => unknown; made: number; oscillators: numb
   const node = (): Record<string, unknown> => ({
     connect: (n: unknown) => n, disconnect: () => undefined, start: () => undefined, stop: () => undefined,
     gain: param(), frequency: param(), Q: param(), detune: param(), pan: param(), delayTime: param(),
-    threshold: param(), knee: param(), ratio: param(), attack: param(), release: param(), type: '', buffer: null, loop: false, onended: null,
+    threshold: param(), knee: param(), ratio: param(), attack: param(), release: param(), type: '', buffer: null, loop: false, addEventListener: () => {},
   });
   class Ctx {
     currentTime = 1;

@@ -169,6 +169,7 @@ export class AudioEngine {
     const c = this.ctx;
     if (c.state !== 'running') return;
     const now = c.currentTime;
+    // CONTRACT-GAP: createAudio gets no quality preset (and audio may not read navigator), so the voice budget adapts to timer lateness.
     // a device that cannot keep the 40 ms timer gets half the voices
     if (now - this.lastTick > 0.15) {
       if (now - this.lateSince > 10) { this.late = 0; this.lateSince = now; }
@@ -311,7 +312,7 @@ export class AudioEngine {
       src.connect(f);
       src.start(t0, hash01(Math.floor(t0 * 1000), 9, 1) * 1.8);
       src.stop(stopAt);
-      src.onended = () => src.disconnect();
+      src.addEventListener('ended', () => src.disconnect(), { once: true });
       v.srcs.push(src);
       return;
     }
@@ -326,10 +327,10 @@ export class AudioEngine {
         const half = c.createGain();
         half.gain.value = 0.62;
         o.connect(half).connect(f);
-        o.onended = () => { o.disconnect(); half.disconnect(); };
+        o.addEventListener('ended', () => { o.disconnect(); half.disconnect(); }, { once: true });
       } else {
         o.connect(f);
-        o.onended = () => o.disconnect();
+        o.addEventListener('ended', () => o.disconnect(), { once: true });
       }
       o.start(t0);
       o.stop(stopAt);

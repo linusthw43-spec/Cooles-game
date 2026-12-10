@@ -20,6 +20,7 @@ export function nightOf(tickInDay: number): number {
   return Math.max(0, 1 - (t - PHASE_START.morgengrauen) / RAMP);
 }
 
+// CONTRACT-GAP: the host passes a constant litShareOnScreen (0.5); the darkness is sampled here from the camera disc instead.
 /** Share of unlit cells and mean greenery in a disc around the camera target whose radius follows the zoom. */
 export function sampleView(view: SimView, cam: CameraState, out: { unlit: number; green: number }): void {
   const level = view.derived.light.level;
