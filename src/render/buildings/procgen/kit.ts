@@ -79,12 +79,14 @@ export interface KitParams {
   level: number; style: number; seed: number; family: VisualFamily; lod: 0 | 1; budget: number;
   /** Free parameter of a blueprint (number of steles in the Garten der Namen, design stage of a megaproject …). */
   count?: number;
+  /** Base wall colour override (ruins take the district's ruin colour). */
+  tint?: number;
 }
 
 export class Kit extends MeshBuilder {
   /** Usable footprint (a margin keeps neighbours apart) and full footprint. */
   readonly w: number; readonly d: number; readonly fw: number; readonly fd: number;
-  readonly h: number; readonly lv: number; readonly style: number; readonly count: number;
+  readonly h: number; readonly lv: number; readonly style: number; readonly count: number; readonly tint: number;
   readonly t: Theme;
   private s: number;
   private s2: number;
@@ -95,7 +97,7 @@ export class Kit extends MeshBuilder {
     this.fw = p.w; this.fd = p.d;
     const margin = Math.min(0.12, Math.min(p.w, p.d) * 0.1);
     this.w = p.w - margin * 2; this.d = p.d - margin * 2;
-    this.h = p.h; this.lv = p.level; this.style = p.style; this.count = p.count ?? 0;
+    this.h = p.h; this.lv = p.level; this.style = p.style; this.count = p.count ?? 0; this.tint = p.tint ?? 0;
     this.seed = p.seed;
     this.s = (p.seed * 2654435761) >>> 0 || 1;
     this.s2 = (p.seed * 40503 + 977) >>> 0 || 7;
@@ -116,7 +118,7 @@ export class Kit extends MeshBuilder {
   }
   ri(n: number): number { return Math.min(n - 1, Math.floor(this.r() * n)); }
   /** -1 or +1. */
-  sign(): number { return this.r() < 0.5 ? -1 : 1; }
+  sgn(): number { return this.r() < 0.5 ? -1 : 1; }
 
   // ---- roofs (the Baustil decides the form)
   /** Main roof over a block whose top is at y. Returns the height it adds. Forms: flat, shed, gable-fin, moss-terrace, crown. */
@@ -125,19 +127,19 @@ export class Kit extends MeshBuilder {
     if (form === 1) {                                    // sawtooth sheds, glazed on the steep side
       const n = Math.max(1, Math.round(sx / 0.95)), px = sx / n, hh = Math.min(0.42, px * 0.5);
       for (let i = 0; i < n; i++) this.shed(x - sx / 2 + px * (i + 0.5), y, z, px, sz, hh, { ...t.R, c: t.R.c }, 1);
-      this.d(() => { for (let i = 0; i < n; i++) this.quad([x - sx / 2 + px * (i + 1) + 0.005, y + 0.04, z + sz / 2 - 0.06], [x - sx / 2 + px * (i + 1) + 0.005, y + 0.04, z - sz / 2 + 0.06], [x - sx / 2 + px * (i + 1) + 0.005, y + hh - 0.05, z - sz / 2 + 0.06], [x - sx / 2 + px * (i + 1) + 0.005, y + hh - 0.05, z + sz / 2 - 0.06], GL(C.warmWhite, 0.9)); });
+      this.dt(() => { for (let i = 0; i < n; i++) this.quad([x - sx / 2 + px * (i + 1) + 0.005, y + 0.04, z + sz / 2 - 0.06], [x - sx / 2 + px * (i + 1) + 0.005, y + 0.04, z - sz / 2 + 0.06], [x - sx / 2 + px * (i + 1) + 0.005, y + hh - 0.05, z - sz / 2 + 0.06], [x - sx / 2 + px * (i + 1) + 0.005, y + hh - 0.05, z + sz / 2 - 0.06], GL(C.warmWhite, 0.9)); });
       return hh;
     }
     if (form === 2) {                                    // gable with a ridge fin
       const along = sx >= sz ? 'x' : 'z', hh = Math.min(0.7, Math.min(sx, sz) * 0.38);
       this.gable(x, y, z, sx + 0.08, sz + 0.08, hh, t.R, along);
-      this.d(() => { if (along === 'x') this.box(x, y + hh - 0.02, z, sx * 0.8, 0.16, 0.05, t.D); else this.box(x, y + hh - 0.02, z, 0.05, 0.16, sz * 0.8, t.D); });
+      this.dt(() => { if (along === 'x') this.box(x, y + hh - 0.02, z, sx * 0.8, 0.16, 0.05, t.D); else this.box(x, y + hh - 0.02, z, 0.05, 0.16, sz * 0.8, t.D); });
       return hh + 0.14;
     }
     if (form === 3) {                                    // moss terrace
       this.box(x, y, z, sx, 0.1, sz, t.Lf);
       this.box(x + sx * 0.12, y + 0.1, z - sz * 0.1, sx * 0.6, 0.14, sz * 0.62, t.Lf2);
-      this.d(() => { this.bush(x - sx * 0.3, y + 0.1, z + sz * 0.28, 0.16); this.bush(x + sx * 0.3, y + 0.24, z - sz * 0.2, 0.13); });
+      this.dt(() => { this.bush(x - sx * 0.3, y + 0.1, z + sz * 0.28, 0.16); this.bush(x + sx * 0.3, y + 0.24, z - sz * 0.2, 0.13); });
       return 0.24;
     }
     if (form === 4) {                                    // crown: stepped cap with an accent band
@@ -146,7 +148,7 @@ export class Kit extends MeshBuilder {
       this.box(x, y + 0.17, z, sx * 0.6, 0.16, sz * 0.6, t.R);
       return 0.33;
     }
-    this.d(() => {                                       // flat with a parapet
+    this.dt(() => {                                       // flat with a parapet
       const p = 0.07, ph = 0.1;
       this.box(x, y, z + sz / 2 - p / 2, sx, ph, p, t.P2); this.box(x, y, z - sz / 2 + p / 2, sx, ph, p, t.P2);
       this.box(x + sx / 2 - p / 2, y, z, p, ph, sz - p * 2, t.P2); this.box(x - sx / 2 + p / 2, y, z, p, ph, sz - p * 2, t.P2);
@@ -176,9 +178,9 @@ export class Kit extends MeshBuilder {
   // ---- equipment
   tank(x: number, y: number, z: number, r: number, h: number, m: Mat = this.t.M): void {
     this.cyl(x, y, z, r, h, m, 8);
-    this.d(() => this.dome(x, y + h, z, r, r * 0.35, m, 8, 2));
+    this.dt(() => this.dome(x, y + h, z, r, r * 0.35, m, 8, 2));
   }
-  vent(x: number, y: number, z: number, s = 0.22): void { this.d(() => { this.box(x, y, z, s, s * 0.7, s, this.t.M); this.box(x, y + s * 0.7, z, s * 1.25, s * 0.2, s * 1.25, this.t.D); }); }
+  vent(x: number, y: number, z: number, s = 0.22): void { this.dt(() => { this.box(x, y, z, s, s * 0.7, s, this.t.M); this.box(x, y + s * 0.7, z, s * 1.25, s * 0.2, s * 1.25, this.t.D); }); }
   /** Dish antenna on a short mast, tilted towards angle a. */
   dish(x: number, y: number, z: number, r: number, a = 0.6): void {
     this.box(x, y, z, r * 0.25, r * 0.9, r * 0.25, this.t.D);
@@ -188,11 +190,11 @@ export class Kit extends MeshBuilder {
   }
   antenna(x: number, y: number, z: number, h: number, tip: Mat | null = E(C.red, 2, ANIM.blink)): void {
     this.box(x, y, z, 0.05, h, 0.05, this.t.D);
-    if (tip) this.d(() => { this.box(x, y + h, z, 0.09, 0.09, 0.09, tip); });
+    if (tip) this.dt(() => { this.box(x, y + h, z, 0.09, 0.09, 0.09, tip); });
   }
   chimney(x: number, y: number, z: number, r: number, h: number, glow: Mat | null = null): void {
     this.cyl(x, y, z, r, h, this.t.P2, 7, r * 0.78);
-    this.d(() => this.cyl(x, y + h, z, r * 0.9, 0.08, this.t.D, 7, r * 0.9));
+    this.dt(() => this.cyl(x, y + h, z, r * 0.9, 0.08, this.t.D, 7, r * 0.9));
     if (glow) { this.disc(x, y + h + 0.085, z, r * 0.6, glow, 6); this.glow(x, y + h + 0.2, z, 0.9, glow.c, 0); }
   }
   /** Tower crane with a heron neck: mast height h, jib reach towards angle a. */
@@ -200,7 +202,7 @@ export class Kit extends MeshBuilder {
     this.box(x, y, z, 0.14, h, 0.14, m);
     this.push(); this.move(x, y + h, z); this.turn(a);
     this.beam(-reach * 0.3, 0.05, 0, reach, 0.3, 0, 0.09, m);
-    this.d(() => {
+    this.dt(() => {
       this.beam(0, 0.45, 0, reach * 0.8, 0.3, 0, 0.03, this.t.D); this.beam(0, 0.45, 0, -reach * 0.3, 0.05, 0, 0.03, this.t.D);
       this.box(0, 0, 0, 0.1, 0.45, 0.1, m); this.box(-reach * 0.3, -0.12, 0, 0.2, 0.18, 0.16, this.t.D);
       this.beam(reach * 0.9, 0.28, 0, reach * 0.9, -h * 0.45, 0, 0.02, this.t.D);
@@ -213,11 +215,11 @@ export class Kit extends MeshBuilder {
   }
   /** Balcony slabs on the +z face of a block: n rows starting at y0 with pitch dy. */
   balconies(x: number, y0: number, z: number, sx: number, n: number, dy: number, m: Mat = this.t.P2): void {
-    this.d(() => { for (let i = 0; i < n; i++) { this.box(x, y0 + i * dy, z + 0.07, sx, 0.04, 0.14, m); this.box(x, y0 + i * dy + 0.04, z + 0.13, sx, 0.1, 0.02, this.t.D); } });
+    this.dt(() => { for (let i = 0; i < n; i++) { this.box(x, y0 + i * dy, z + 0.07, sx, 0.04, 0.14, m); this.box(x, y0 + i * dy + 0.04, z + 0.13, sx, 0.1, 0.02, this.t.D); } });
   }
   /** Vertical fins along the +z face. */
   fins(x: number, y: number, z: number, sx: number, h: number, n: number, m: Mat = this.t.D): void {
-    this.d(() => { for (let i = 0; i < n; i++) this.box(x - sx / 2 + (sx * (i + 0.5)) / n, y, z + 0.04, 0.04, h, 0.1, m); });
+    this.dt(() => { for (let i = 0; i < n; i++) this.box(x - sx / 2 + (sx * (i + 0.5)) / n, y, z + 0.04, 0.04, h, 0.1, m); });
   }
   /** A row of n columns along x. */
   columns(x: number, y: number, z: number, sx: number, h: number, n: number, r = 0.07, m: Mat = this.t.S): void {
@@ -229,7 +231,7 @@ export class Kit extends MeshBuilder {
     this.box(x, y + h, z, sx, 0.12, depth, m);
   }
   sign(x: number, y: number, z: number, sx: number, sy: number, m: Mat): void {
-    this.d(() => this.panel([x - sx / 2, y, z], [x + sx / 2, y, z], [x + sx / 2, y + sy, z], [x - sx / 2, y + sy, z], m));
+    this.dt(() => this.panel([x - sx / 2, y, z], [x + sx / 2, y, z], [x + sx / 2, y + sy, z], [x - sx / 2, y + sy, z], m));
   }
   /** Banner on a pole (accent colour unless given). */
   banner(x: number, y: number, z: number, h: number, m: Mat = A(0.9)): void {
@@ -258,12 +260,12 @@ export class Kit extends MeshBuilder {
     this.pyramid(x, y + h * 0.66, z, r * 1.95, r * 1.95, h * 0.34, { ...m, c: shade(m.c, 1.15) }, 0.25);
   }
   planter(x: number, y: number, z: number, s = 0.22): void {
-    this.d(() => { this.box(x, y, z, s, s * 0.6, s, this.t.So); this.bush(x, y + s * 0.6, z, s * 0.55); });
+    this.dt(() => { this.box(x, y, z, s, s * 0.6, s, this.t.So); this.bush(x, y + s * 0.6, z, s * 0.55); });
   }
   /** Climbing overgrowth patch on a block (ruin modifier). */
   overgrowth(x: number, y: number, z: number, sx: number, sz: number): void {
     this.box(x, y, z, sx, 0.07, sz, this.t.Lf2);
-    this.d(() => { this.bush(x + sx * 0.2, y + 0.07, z - sz * 0.15, Math.min(sx, sz) * 0.22); });
+    this.dt(() => { this.bush(x + sx * 0.2, y + 0.07, z - sz * 0.15, Math.min(sx, sz) * 0.22); });
   }
 
   // ---- street furniture
@@ -295,6 +297,26 @@ export class Kit extends MeshBuilder {
     this.glow(x, y + s * 1.5, z, 1.5, lin(color), 0);
   }
 
+  /** A string of small lights between two points, sagging in the middle (garlands, lantern chains). */
+  garland(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, m: Mat = E(C.amber, 1.8, ANIM.twinkle), sag = 0.12): void {
+    const mx = (x0 + x1) / 2, my = (y0 + y1) / 2 - sag * Math.hypot(x1 - x0, z1 - z0), mz = (z0 + z1) / 2;
+    this.beam(x0, y0, z0, mx, my, mz, 0.035, m); this.beam(mx, my, mz, x1, y1, z1, 0.035, m);
+  }
+  /** Scaffold around a block: corner poles, two belts and a cyan work light (construction, restoration, salvage). */
+  scaffold(sx: number, sz: number, h: number): void {
+    const m = mat(ALB.wood), hx = sx / 2, hz = sz / 2;
+    for (const [px, pz] of [[hx, hz], [-hx, hz], [hx, -hz], [-hx, -hz]] as const) this.box(px, 0, pz, 0.06, h, 0.06, m, false);
+    this.dt(() => {
+      for (const y of [h * 0.48, h * 0.96]) {
+        this.beam(-hx, y, hz, hx, y, hz, 0.045, m); this.beam(-hx, y, -hz, hx, y, -hz, 0.045, m);
+        this.beam(hx, y, -hz, hx, y, hz, 0.045, m); this.beam(-hx, y, -hz, -hx, y, hz, 0.045, m);
+      }
+      this.beam(-hx, 0, hz, hx, h * 0.48, hz, 0.03, m); this.beam(hx, h * 0.48, -hz, -hx, h * 0.96, -hz, 0.03, m);
+      this.box(hx, h, hz, 0.1, 0.1, 0.1, E(C.cyan, 2.2, ANIM.blink));
+    });
+    this.glow(hx, h + 0.05, hz, 0.8, lin(C.cyan), 0);
+  }
+
   // ---- ruins
   /**
    * A block that can be damaged: dmg 0 = intact box, 1 = ruin (broken into uneven columns, a gap, a slight lean).
@@ -302,7 +324,7 @@ export class Kit extends MeshBuilder {
    */
   rbox(x: number, y: number, z: number, sx: number, sy: number, sz: number, m: Mat, dmg: number): void {
     if (dmg <= 0.01) { this.box(x, y, z, sx, sy, sz, m); return; }
-    const n = sx > 1.6 || sz > 1.6 ? 3 : 2;
+    const n = this.lod === 0 && (sx > 1.6 || sz > 1.6) ? 3 : 2;
     const alongX = sx >= sz, len = alongX ? sx : sz, piece = len / n;
     const dark = { ...m, c: shade(m.c, 1 - dmg * 0.25) };
     for (let i = 0; i < n; i++) {
@@ -315,25 +337,25 @@ export class Kit extends MeshBuilder {
   }
   /** Scattered debris around (x, z) within (sx, sz). */
   rubble(x: number, y: number, z: number, sx: number, sz: number, n: number, m: Mat = mat(ALB.ruin)): void {
-    this.d(() => {
+    this.dt(() => {
       for (let i = 0; i < n; i++) {
         const s = this.drr(0.1, 0.26);
         this.push(); this.move(x + this.drr(-sx / 2, sx / 2), y, z + this.drr(-sz / 2, sz / 2)); this.turn(this.dr() * 3); this.tiltX(this.drr(-0.5, 0.5));
-        this.box(0, -s * 0.2, 0, s * this.drr(1, 2), s, s, { ...m, c: shade(m.c, this.drr(0.8, 1.15)) });
+        this.box(0, -s * 0.2, 0, s * this.drr(1, 1.6), s, s, { ...m, c: shade(m.c, this.drr(0.8, 1.15)) });
         this.pop();
       }
     });
   }
   /** Bracing of a preserved ruin: diagonal props against a face and a small plaque with a light. */
   brace(sx: number, sz: number, h: number): void {
-    this.d(() => {
+    this.dt(() => {
       const m = mat(ALB.wood);
-      this.beam(-sx / 2 - 0.02, 0, sz / 2 + 0.3, -sx / 2 + 0.1, h * 0.6, sz / 2, 0.05, m);
-      this.beam(sx / 2 + 0.02, 0, sz / 2 + 0.3, sx / 2 - 0.1, h * 0.6, sz / 2, 0.05, m);
-      this.box(0, 0, sz / 2 + 0.22, 0.26, 0.3, 0.05, this.t.D);                               // the plaque with the ruin note
-      this.quad([-0.1, 0.12, sz / 2 + 0.25], [0.1, 0.12, sz / 2 + 0.25], [0.1, 0.26, sz / 2 + 0.25], [-0.1, 0.26, sz / 2 + 0.25], E(C.warmWhite, 1.2));
+      this.beam(-sx / 2 + 0.06, 0, sz / 2 + 0.14, -sx / 2 + 0.1, h * 0.55, sz / 2, 0.05, m);
+      this.beam(sx / 2 - 0.06, 0, sz / 2 + 0.14, sx / 2 - 0.1, h * 0.55, sz / 2, 0.05, m);
+      this.box(0, 0, sz / 2 + 0.08, 0.26, 0.3, 0.05, this.t.D);                               // the plaque with the ruin note
+      this.quad([-0.1, 0.12, sz / 2 + 0.11], [0.1, 0.12, sz / 2 + 0.11], [0.1, 0.26, sz / 2 + 0.11], [-0.1, 0.26, sz / 2 + 0.11], E(C.warmWhite, 1.2));
     });
-    this.glow(0, 0.45, sz / 2 + 0.3, 0.9, lin(C.warmWhite), 0);
+    this.glow(0, 0.45, sz / 2 + 0.2, 0.9, lin(C.warmWhite), 0);
   }
 }
 

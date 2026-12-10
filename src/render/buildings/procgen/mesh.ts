@@ -90,7 +90,7 @@ export class MeshBuilder {
   setGate(on: boolean): void { this.enabled = !on; }
   only(fn: () => void): void { const e = this.enabled; this.enabled = true; fn(); this.enabled = e; }
   /** Runs fn at LOD0 only. */
-  d(fn: () => void): void { if (this.lod === 0) fn(); }
+  dt(fn: () => void): void { if (this.lod === 0) fn(); }
   /** True if `cost` more vertices fit; counts the part as dropped otherwise. */
   protected fit(cost: number): boolean {
     if (!this.enabled) return false;
@@ -383,6 +383,7 @@ export class MeshBuilder {
   quad(a: readonly number[], b: readonly number[], c: readonly number[], d: readonly number[], m: Mat): void {
     if (!this.fit(4)) return;
     this.cur = m.m === MODE.wall ? { ...m, m: MODE.plain } : m;
+    if (m.a === ANIM.level) { this.quadRaw(a, b, c, d, 1, 1); return; }                 // charge columns fill along a normalised v
     this.quadRaw(a, b, c, d, Math.hypot(b[0]! - a[0]!, b[1]! - a[1]!, b[2]! - a[2]!), Math.hypot(d[0]! - a[0]!, d[1]! - a[1]!, d[2]! - a[2]!));
   }
   /** Double-sided panel (sails, banners, fins, nets). */

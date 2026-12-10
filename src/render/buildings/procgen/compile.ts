@@ -19,10 +19,10 @@ export interface Blueprint {
   levels: number;                                  // buildings: number of levels; others: number of valid `level` values
   build(k: Kit, level: number): void;
   /** false: the top is not rescaled to the content height (growing megastructures, flat props). Default true. */
-  fit?: boolean;
+  fit?: boolean | ((level: number) => boolean);
 }
 
-export interface CompileDims { w: number; d: number; h: number; count?: number; heroOnly?: boolean; baseY?: number }
+export interface CompileDims { w: number; d: number; h: number; count?: number; heroOnly?: boolean; baseY?: number; tint?: number }
 
 /** Vertex budgets of ARCHITECTURE 14.4. Buildings above level 3 (Leuchtfeuer 4 and 5) keep the level-3 budget. */
 export function vertexBudget(kind: BlueprintKind, level: number, lod: 0 | 1, id = ''): number {
@@ -52,32 +52,43 @@ export function compile(bp: Blueprint, level: number, variantSeed: number, lod: 
     const area = dm.w * dm.d;                      // small buildings get by with far less than the cap: the far city is mostly them
     budget = area <= 1 ? 56 : area <= 2 ? 72 : area <= 4 ? 96 : 120;
   }
-  const k = new Kit({ w: dm.w, d: dm.d, h: dm.h, level, style, seed: variantSeed + 1, family: bp.family, lod, budget, ...(dm.count !== undefined ? { count: dm.count } : {}) });
+  const k = new Kit({ w: dm.w, d: dm.d, h: dm.h, level, style, seed: variantSeed + 1, family: bp.family, lod, budget, ...(dm.count !== undefined ? { count: dm.count } : {}), ...(dm.tint !== undefined ? { tint: dm.tint } : {}) });
   if (dm.heroOnly) k.setGate(true);
   if (dm.baseY) k.move(0, dm.baseY, 0);
   bp.build(k, level);
-  return k.finish(bp.fit === false || dm.heroOnly ? 0 : dm.h);
+  const fit = typeof bp.fit === 'function' ? bp.fit(level) : bp.fit !== false;
+  return k.finish(!fit || dm.heroOnly ? 0 : dm.h);
 }
 
 // ---- cache
 const cache = new Map<string, MeshTemplate>();
-const CACHE_MAX = 900;
+const CACHE_MAX_BYTES = 14 * 1024 * 1024;
+const BYTES_PER_VERTEX = 26, BYTES_PER_INDEX = 4;
+let cacheBytes = 0;
+function bytesOf(t: MeshTemplate): number { return 256 + t.vertexCount * BYTES_PER_VERTEX + t.indexCount * BYTES_PER_INDEX; }
 
 export function templateKey(bp: Blueprint, level: number, variantSeed: number, lod: 0 | 1, style: number, dims: CompileDims): string {
-  return `${bp.kind}:${bp.id}:${level}:${variantSeed}:${lod}:${style}:${dims.w}x${dims.d}x${dims.h}:${dims.count ?? 0}:${dims.heroOnly ? 1 : 0}:${dims.baseY ?? 0}`;
+  return `${bp.kind}:${bp.id}:${level}:${variantSeed}:${lod}:${style}:${dims.w}x${dims.d}x${dims.h}:${dims.count ?? 0}:${dims.heroOnly ? 1 : 0}:${dims.baseY ?? 0}:${dims.tint ?? 0}`;
 }
 
-/** Cached compile. Templates are immutable; the cache is bounded (oldest entries go first). */
+/** Cached compile. Templates are immutable; the cache is bounded by size (least recently used entries go first). */
 export function template(bp: Blueprint, level: number, variantSeed: number, lod: 0 | 1, style: number, dims: CompileDims): MeshTemplate {
   const key = templateKey(bp, level, variantSeed, lod, style, dims);
   let t = cache.get(key);
   if (t) { cache.delete(key); cache.set(key, t); return t; }
   t = compile(bp, level, variantSeed, lod, style, dims);
   cache.set(key, t);
-  if (cache.size > CACHE_MAX) { const first = cache.keys().next().value; if (first !== undefined) cache.delete(first); }
+  cacheBytes += bytesOf(t);
+  while (cacheBytes > CACHE_MAX_BYTES && cache.size > 1) {
+    const first = cache.keys().next().value;
+    if (first === undefined) break;
+    cacheBytes -= bytesOf(cache.get(first)!);
+    cache.delete(first);
+  }
   return t;
 }
-export function clearTemplateCache(): void { cache.clear(); }
+export function clearTemplateCache(): void { cache.clear(); cacheBytes = 0; }
+export function templateCacheBytes(): number { return cacheBytes; }
 
 // ---- silhouettes
 /**
