@@ -124,6 +124,26 @@ describe('content-city: references', () => {
     }
   });
 
+  it('factor stats are never raised by `add`: their base is 1, so an add of n multiplies by 1 + n (regression: Tiefenarchiv)', () => {
+    // stats the sims read as stat(id, 1) or stat(id, <per-building factor>): every bonus on them is a percentage
+    const FACTOR = new Set<string>(['output', 'wissenOutput', 'echoWissen', 'solarOutput', 'energyOutput', 'lightDraw', 'pressure', 'buildingEnergy', 'consumption',
+      'zuzugRate', 'buildTime', 'buildCost', 'upgradeCost', 'salvageYield', 'expTravelTime', 'expLoot', 'expSupplyCost', 'tradeVolume', 'serviceCoverage',
+      'auraStrength', 'greeneryGrowth', 'funkenGain', 'specialistXp', 'injuryTime', 'workersNeeded', 'floodFrequency', 'floodPressure', 'preserveCost']);
+    for (const { where, v } of mods) expect(v.op === 'add' && FACTOR.has(v.stat), where + ' adds to factor stat ' + v.stat).toBe(false);
+  });
+
+  it('Sparflamme removes the whole Strahlend bonus, even with Spektralfilter researched', () => {
+    const value = (list: Modifier[]): number => {
+      const add = list.filter((m) => m.stat === 'radiantBonus' && m.op === 'add').reduce((n, m) => n + m.value, 0);
+      return list.filter((m) => m.stat === 'radiantBonus' && m.op === 'min').reduce((n, m) => Math.min(n, m.value), add);
+    };
+    const spar = c.edicts.find((e) => e.id === 'sparflamme')!.mods;
+    const li4 = researchById.get('li4')!.mods;
+    expect(c.balance.lightEfficiency[3]! + value([...spar])).toBeCloseTo(1);
+    expect(c.balance.lightEfficiency[3]! + value([...li4, ...spar])).toBeCloseTo(1);
+    expect(c.balance.lightEfficiency[3]! + value([...li4])).toBeCloseTo(1.2);
+  });
+
   it('every requirement resolves', () => {
     for (const { where, v } of reqs) {
       switch (v.k) {

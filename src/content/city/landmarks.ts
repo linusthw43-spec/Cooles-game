@@ -84,7 +84,9 @@ const ROWS: Row[] = [
   },
   {
     id: 'lesesaal', district: 'athenaeum', size: [4, 4], height: 7, minutes: 20,
-    a: { mods: [m('wissenOutput', 'add', 3)] },                                                // Tiefenarchiv: +3 Wissen je Minute
+    // Tiefenarchiv »+3 Wi«: stat('wissenOutput', 1) is a factor on every Wissen flow in sim-economy, so an `add` of 3 would
+    // quadruple all Wissen. Authored as +15 %, which is +3 Wi/min at the reference Wissen rate of chapters 3–4 (GAME_DESIGN 14).
+    a: { mods: [m('wissenOutput', 'mul', 0.15)] },
     b: { mods: [m('echoWissen', 'mul', 0.5)] },                                                // Echolabor
   },
   {

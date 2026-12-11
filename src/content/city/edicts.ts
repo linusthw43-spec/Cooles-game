@@ -9,8 +9,8 @@ export const edicts: EdictDef[] = [
   { id: 'lange_schichten', kind: 'erlass', look: 'werkslicht', mods: [m('output', 'mul', 0.12, { category: 'produktion' }), z(-6)] },
   // Energiebedarf nachts +10 %: light and works alike
   { id: 'lichterfest', kind: 'erlass', look: 'girlanden', mods: [z(6), m('lightDraw', 'mul', 0.1, { phase: 'nacht' }), m('buildingEnergy', 'mul', 0.1, { phase: 'nacht' })] },
-  // kein Strahlend-Bonus: the efficiency at level 3 falls back from 1.15 to 1.0
-  { id: 'sparflamme', kind: 'erlass', look: 'halbflamme', mods: [m('lightDraw', 'mul', -0.2), m('radiantBonus', 'add', -0.15)] },
+  // kein Strahlend-Bonus: the efficiency at level 3 falls back from 1.15 to 1.0. `min` caps the bonus, so `li4` (+0.05) cannot bring part of it back
+  { id: 'sparflamme', kind: 'erlass', look: 'halbflamme', mods: [m('lightDraw', 'mul', -0.2), m('radiantBonus', 'min', -0.15)] },
   { id: 'offene_tore', kind: 'erlass', look: 'torfeuer', mods: [m('zuzugRate', 'mul', 0.5), m('consumption', 'mul', 0.1, { resource: 'nahrung' })] },
   { id: 'rationierung', kind: 'erlass', look: 'ausgabe', mods: [m('consumption', 'mul', -0.2, { resource: 'nahrung' }), m('consumption', 'mul', -0.2, { resource: 'wasser' }), z(-8)] },
   { id: 'bergungspraemie', kind: 'erlass', look: 'wimpel', mods: [m('salvageYield', 'mul', 0.3), m('output', 'mul', 0.1, { building: 'bergungshof' }), m('output', 'mul', -0.1, { building: 'werkstatt' })] },
