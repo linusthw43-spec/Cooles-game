@@ -48,7 +48,7 @@ export const hudStrings: StringTable = {
   'hud.funken.geistesblitz.done': 'Ein Geistesblitz: Die Forschung macht einen Sprung.',
   'hud.funken.pulse': 'Lichtpuls',
   'hud.funken.pulse.desc': '{district} leuchtet eine Weile heller.',
-  'hud.funken.pulse.done': 'Ein Lichtpuls geht durch {district}.',
+  'hud.funken.pulse.done': 'Lichtpuls: {district} leuchtet heller.',
   'hud.funken.schub.hint': 'Einen Schub für eine Werkstatt gibst du direkt im Gebäude.',
 
   // ---- overlays, compass, perf
@@ -70,7 +70,7 @@ export const hudStrings: StringTable = {
   'hud.perf.preset.low': 'niedrig',
   'hud.perf.preset.medium': 'mittel',
   'hud.perf.preset.high': 'hoch',
-  'hud.perf.draws': '{n} Draw-Calls',
+  'hud.perf.draws': '{n} Zeichenaufrufe',
   'hud.perf.tris': '{n} Tsd. Dreiecke',
   'hud.perf.scale': 'Auflösung × {n}',
   'hud.perf.ms': '{n} ms pro Bild',
@@ -131,7 +131,7 @@ export const hudStrings: StringTable = {
 
   // ---- build menu and placement
   'hud.build.title': 'Bauen',
-  'hud.build.einzug': 'Einzug',
+  'hud.build.einzug': 'Einzug −{n} %',
   'hud.build.lock.blueprint': 'Bauplan aus der Forschung »{research}«',
   'hud.build.lock.research': 'Braucht die Forschung »{research}«',
   'hud.build.lock.chapter': 'Ab {chapter}',
@@ -148,7 +148,7 @@ export const hudStrings: StringTable = {
   'hud.place.night.bad': 'Nachts fehlen {n} Ld',
   'hud.place.deposit': 'Vorkommen +{n} %',
   'hud.place.neighbours': 'Nachbarn +{n} %',
-  'hud.place.einzug': 'Hier kann ein Gebäude einziehen: {n} passende Ruinen in Reichweite.',
+  'hud.place.einzug': 'Bewahrte Ruinen, in die es passt: {n}',
   'hud.place.einzug.go': 'Zur Ruine',
   'hud.place.moveFree': 'Versetzen kostet nichts.',
   'hud.place.placed': '{n} hier gesetzt',
@@ -200,14 +200,14 @@ export const hudStrings: StringTable = {
   'hud.source.getrennt': 'Vom Netz getrennt',
   'hud.source.none': 'Noch kein Licht',
   'hud.bulk.title': 'Für den ganzen Bezirk',
-  'hud.bulk.upgrade': 'Alle {name} in {district} ausbauen',
-  'hud.bulk.convert': 'Alle {name} in {district} umbauen',
+  'hud.bulk.upgrade': 'Alle dieser Art im Bezirk ausbauen',
+  'hud.bulk.convert': 'Alle dieser Art im Bezirk umbauen',
   'hud.bulk.preview': '{aff} von {count} bezahlbar · {time}',
   'hud.bulk.done': '{n} Aufträge auf die Bauliste gesetzt.',
-  'hud.schub': 'Schub für alle {name}',
+  'hud.schub': 'Schub für alle dieser Art',
   'hud.schub.preview': '{count} Werkstätten arbeiten eine Weile doppelt so schnell · {cost} Funken',
   'hud.schub.active': 'Der Schub läuft.',
-  'hud.schub.done': 'Alle {name} legen einen Schub ein.',
+  'hud.schub.done': 'Schub gestartet: {name} arbeitet im ganzen Bezirk schneller.',
   'hud.spec.title': 'Spezialist',
   'hud.spec.empty': 'Hier kann jemand mit Erfahrung mitarbeiten.',
   'hud.spec.unassign': 'Abziehen',
@@ -226,7 +226,7 @@ export const hudStrings: StringTable = {
   'hud.beacon.talk': 'Nachtgespräch',
 
   // ---- inspector: ruins, landmarks, Quellen
-  'hud.ruin.title': 'Ruine in {district}',
+  'hud.ruin.title': 'Ruine · {district}',
   'hud.ruin.queued': 'Steht auf der Bauliste.',
   'hud.ruin.salvaging': 'Wird geborgen.',
   'hud.ruin.preserving': 'Wird bewahrt.',
@@ -332,7 +332,7 @@ export const hudStrings: StringTable = {
   'hud.dunkel.active': 'Dunkelstunde: noch {time}',
   'hud.dunkel.desc': 'Eine Stunde alle Lichter aus: Die Sterne zeigen sich, die Leute rücken zusammen.',
   'hud.dunkel.start': 'Dunkelstunde',
-  'hud.weather': 'Wetter über {district}',
+  'hud.weather': 'Wetter · {district}',
   'hud.weather.today': 'Heute',
   'hud.weather.inDays': 'in {n} T.',
   'hud.weather.klar': 'Klar',
@@ -342,6 +342,8 @@ export const hudStrings: StringTable = {
   'hud.flood.active.flut': 'Die Flut steigt',
   'hud.flood.active.sternennacht': 'Sternennacht',
   'hud.flood.in': 'in {n} Tagen',
+  'hud.flood.today': 'heute',
+  'hud.flood.tomorrow': 'morgen',
 
   // ---- goals, megaprojects, districts
   'hud.goals.title': 'Ziele',
@@ -380,7 +382,7 @@ export const hudStrings: StringTable = {
   // ---- toasts
   'hud.toast.assemblyReady': 'Alle sind bereit: Die Versammlung kann beginnen.',
   'hud.toast.district': '{name} liegt jetzt im Licht.',
-  'hud.toast.altfeuer': 'Das Altfeuer von {name} brennt wieder.',
+  'hud.toast.altfeuer': '{name}: Das Altfeuer brennt wieder.',
   'hud.toast.upgraded': '{name} ist ausgebaut.',
   'hud.toast.unlock': 'Neu im Baumenü: {name}',
   'hud.toast.research': 'Erforscht: {name}',

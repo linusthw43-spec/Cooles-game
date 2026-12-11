@@ -183,7 +183,7 @@ function buildingBody(hud: Hud, s: Scope, id: number): { title: () => string; bo
       txt.textContent = t('hud.bulk.preview', { count, aff, time });
     });
     const row = h('div.hud-bulk__row', null,
-      actionButton(s, { label: t(op === 'upgrade' ? 'hud.bulk.upgrade' : 'hud.bulk.convert', { name, district: t('district.' + district + '.name') }), icon: op === 'upgrade' ? 'up' : 'swap', anchor: 'inspector.bulk.' + op, allowed: () => info().allowed, onTap: () => {
+      actionButton(s, { label: t(op === 'upgrade' ? 'hud.bulk.upgrade' : 'hud.bulk.convert'), icon: op === 'upgrade' ? 'up' : 'swap', anchor: 'inspector.bulk.' + op, allowed: () => info().allowed, onTap: () => {
         const i = info();
         if (run(hud, { type: 'build/bulk', op, building: type, district }).ok) ui.toast(t('hud.bulk.done', { n: i.affordable }), { kind: 'good' });
       } }),
@@ -196,7 +196,7 @@ function buildingBody(hud: Hud, s: Scope, id: number): { title: () => string; bo
   const sch = (): ReturnType<typeof game.view.q.economy.schub> => game.view.q.economy.schub(type, district);
   const schubTxt = h('small.hud-bulk__txt');
   const schub = h('div.hud-bulk__row', null,
-    actionButton(s, { label: t('hud.schub', { name }), icon: 'bolt', anchor: 'inspector.schub', allowed: () => (sch().active ? { ok: false, reason: 'busy' } : sch().allowed), onTap: () => { run(hud, { type: 'boost/schub', building: type, district }, t('hud.schub.done', { name })); } }),
+    actionButton(s, { label: t('hud.schub'), icon: 'bolt', anchor: 'inspector.schub', allowed: () => (sch().active ? { ok: false, reason: 'busy' } : sch().allowed), onTap: () => { run(hud, { type: 'boost/schub', building: type, district }, t('hud.schub.done', { name })); } }),
     schubTxt);
   s.bind(() => { const x = sch(); return `${x.cost}|${x.count}|${x.active ? 1 : 0}`; }, (k) => {
     const [cost, count, active] = k.split('|') as [string, string, string];
@@ -497,7 +497,7 @@ export function registerInspector(hud: Hud): void {
       ui.close('inspector');
       return;
     }
-    render.select(hit);
+    // the inspector selects its target itself: selecting here would be undone by the dispose of the inspector it replaces
     ui.open('inspector', hit);
   };
 
@@ -517,6 +517,7 @@ export function registerInspector(hud: Hud): void {
         return { el: h('div'), scope };
       }
       if (hit?.k === 'building') scope.bind(() => game.view.derived.buildingIndex.has(hit.id), (alive) => { if (!alive) queueMicrotask(() => ui.close('inspector')); });
+      render.select(hit!);
       scope.add(() => render.select(null));
       const el = Sheet({ title: made.title(), onClose: () => ui.close('inspector') }, made.body);
       el.dataset.kind = hit!.k;

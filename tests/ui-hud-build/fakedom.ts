@@ -97,6 +97,7 @@ export class FakeElement extends FakeNode {
   get lastElementChild(): FakeElement | null { return this.children[this.children.length - 1] ?? null; }
   appendChild<T extends FakeNode>(c: T): T { return this.insertBefore(c, null); }
   append(...cs: (FakeNode | string)[]): void { for (const c of cs) this.appendChild(typeof c === 'string' ? new FakeText(c) : c); }
+  prepend(...cs: (FakeNode | string)[]): void { const first = this.childNodes[0] ?? null; for (const c of cs) this.insertBefore(typeof c === 'string' ? new FakeText(c) : c, first); }
   insertBefore<T extends FakeNode>(c: T, ref: FakeNode | null): T {
     c.remove();
     const i = ref ? this.childNodes.indexOf(ref) : -1;

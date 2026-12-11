@@ -90,7 +90,7 @@ export function computeAlerts(i: AlertInput): Alert[] {
     out.push({ cls: 'supply', tone: empty ? 'danger' : 'warn', icon: 'res.' + worst.res, key: empty ? 'hud.alert.supply.empty' : 'hud.alert.supply.low', params: { res: worst.res, sec: Math.max(0, Math.round(worst.etaSec ?? 0)) }, open: { id: 'resource', params: { id: worst.res } }, count: short.length });
   }
   const full = i.storage.filter((s) => s.cap > 0 && Number.isFinite(s.cap) && s.amount >= s.cap - 0.5 && s.net > 1e-6);
-  if (full.length > 0) out.push({ cls: 'storage', tone: 'warn', icon: 'storage', key: full.length > 1 ? 'hud.alert.storage.n' : 'hud.alert.storage', params: { res: full[0]!.res, n: full.length }, open: full.length > 1 ? { id: 'storage' } : { id: 'resource', params: { id: full[0]!.res } }, count: full.length });
+  if (full.length > 0) out.push({ cls: 'storage', tone: 'warn', icon: 'storage', key: full.length > 1 ? 'hud.alert.storage.n' : 'hud.alert.storage', params: { res: full[0]!.res, n: full.length - 1 }, open: full.length > 1 ? { id: 'storage' } : { id: 'resource', params: { id: full[0]!.res } }, count: full.length });
   if (i.idle.workers >= 3) out.push({ cls: 'idle', tone: 'info', icon: 'people', key: 'hud.alert.idle', params: { n: i.idle.workers }, open: { id: 'build' }, count: 1 });
   out.sort((a, b) => ALERT_ORDER.indexOf(a.cls) - ALERT_ORDER.indexOf(b.cls));
   return out.slice(0, ALERTS_MAX);

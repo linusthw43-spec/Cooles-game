@@ -203,7 +203,9 @@ function energySheet(hud: Hud, s: Scope): HTMLElement {
       ...[w.today, ...w.forecast].slice(0, 4).map((id, i) => h('span.hud-weather__day', { 'data-kind': id }, Icon(WEATHER_ICON[id] ?? 'sun', 20), h('small', null, i === 0 ? t('hud.weather.today') : t('hud.weather.inDays', { n: i })), h('small', null, t('hud.weather.' + id)))));
   });
   extra.appendChild(weather);
-  const flood = line(s, t('hud.flood'), () => { const f = game.view.q.light.flood(); if (f.active) return t('hud.flood.active.' + f.kind); return f.forecastDay === null ? '' : t('hud.flood.in', { n: Math.max(0, f.forecastDay - game.view.clock.day) }); }, { icon: 'wave' });
+  const flood = line(s, t('hud.flood'), () => { const f = game.view.q.light.flood(); if (f.active) return t('hud.flood.active.' + f.kind); if (f.forecastDay === null) return '';
+    const n = f.forecastDay - game.view.clock.day;
+    return n <= 0 ? t('hud.flood.today') : n === 1 ? t('hud.flood.tomorrow') : t('hud.flood.in', { n }); }, { icon: 'wave' });
   s.bind(() => { const f = game.view.q.light.flood(); return f.active || f.forecastDay !== null; }, (on) => { flood.hidden = !on; });
   extra.appendChild(flood);
   void ui;

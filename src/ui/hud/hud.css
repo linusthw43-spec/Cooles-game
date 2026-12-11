@@ -82,6 +82,7 @@
 .hud-prompt__row .k-swatches { flex: 1 1 auto; }
 .hud-prompt__note { color: var(--mist-300); font-size: var(--fs-12); }
 .hud-prompt > .k-btn { align-self: flex-end; }
+.hud-prompt .k-btn { min-height: var(--tap); font-size: var(--fs-14); padding: 0 12px; }
 
 /* coach marks (layer 'coach'): spotlight ring and the world pin; pointer-events none */
 .hud-spot { position: absolute; left: 0; top: 0; border: 2px solid var(--amber-400); box-shadow: 0 0 0 4px rgba(255, 179, 71, 0.22), 0 0 24px rgba(255, 179, 71, 0.45);

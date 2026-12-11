@@ -84,7 +84,14 @@ export function registerBuild(hud: Hud): void {
     create(_ui, params) {
       const scope = new Scope();
       const view = (): typeof game.view => game.view;
-      const list = (): BuildEntry[] => view().q.city.buildList();
+      // one buildList per refresh for the whole sheet (tabs, list and every card read it)
+      let cached: BuildEntry[] = [];
+      let cachedAt = -1;
+      const list = (): BuildEntry[] => {
+        const now = Date.now();
+        if (now - cachedAt > 50) { cachedAt = now; cached = view().q.city.buildList(); }
+        return cached;
+      };
       const focus = (params as { focus?: BuildingId } | undefined)?.focus;
       // the tutorial points at a card: open its tab
       const tut = view().q.narrative.tutorial();
@@ -109,7 +116,7 @@ export function registerBuild(hud: Hud): void {
       scope.bind(() => tab === 'licht', (on) => { wipe.hidden = !on; });
 
       const grid = h('div.hud-build', { role: 'list' });
-      keyedList(grid, scope, () => buildCards(list(), view().content, tab), (e) => e.id + (e.unlocked ? '' : '#'), (e, s) => buildCard(hud, s, e));
+      keyedList(grid, scope, () => buildCards(list(), view().content, tab), (e) => e.id + (e.unlocked ? '' : '#'), (e, s) => buildCard(hud, s, e, list));
       const body = h('div.hud-build__body', null, tabsHost, wipe, grid);
       if (want) queueMicrotask(() => ui.anchor('build.card.' + want)?.scrollIntoView({ block: 'nearest' }));
       return { el: Sheet({ title: t('hud.build.title'), onClose: () => ui.close('build') }, body), scope };
@@ -222,7 +229,7 @@ export function registerBuild(hud: Hud): void {
               render.placement.moveTo(best.rect.x, best.rect.y);
             },
           });
-          einzug.append(h('span.hud-badge', null, t('hud.build.einzug')), h('span.hud-place__einzugtext', null, t('hud.place.einzug', { n })), go);
+          einzug.append(h('span.hud-badge', null, einzugBadge(hud)), h('span.hud-place__einzugtext', null, t('hud.place.einzug', { n })), go);
         });
       }
 
@@ -329,17 +336,22 @@ function freeSpot(hud: Hud, building: BuildingId, rot: Rot): { x: number; y: num
   return null;
 }
 
+/** »Einzug −30 %«: the saving of moving into a preserved shell, from balance.preserve.einzug.costMul. */
+function einzugBadge(hud: Hud): string {
+  return t('hud.build.einzug', { n: Math.round((1 - hud.game.view.content.balance.preserve.einzug.costMul) * 100) });
+}
+
 function districtAtCameraSafe(hud: Hud): DistrictId | null {
   const c = hud.render.camera.get();
   return districtOf(hud, Math.floor(c.tx), Math.floor(c.tz));
 }
 
-function buildCard(hud: Hud, s: Scope, e: BuildEntry): HTMLElement {
+function buildCard(hud: Hud, s: Scope, e: BuildEntry, list: () => readonly BuildEntry[]): HTMLElement {
   const { game, ui } = hud;
   const content = game.view.content;
   const def = content.buildings[e.id];
   const name = t('building.' + e.id + '.name');
-  const entry = (): BuildEntry | undefined => game.view.q.city.buildList().find((x) => x.id === e.id);
+  const entry = (): BuildEntry | undefined => list().find((x) => x.id === e.id);
   if (!e.unlocked) {
     const why = lockReason(content, e.id);
     const params: Record<string, string> = {};
@@ -355,7 +367,7 @@ function buildCard(hud: Hud, s: Scope, e: BuildEntry): HTMLElement {
   const style = styleOf(hud, districtOf(hud, Math.floor(c.tx), Math.floor(c.tz)));
   const countEl = h('span.hud-card__count');
   const why = h('span.hud-card__why');
-  const badge = h('span.hud-badge.hud-card__badge', null, t('hud.build.einzug'));
+  const badge = h('span.hud-badge.hud-card__badge', null, einzugBadge(hud));
   const card = h('button.hud-card', { type: 'button', role: 'listitem', 'data-anchor': 'build.card.' + e.id },
     thumb(hud, { building: e.id, level: 1, size: THUMB, style }), badge, countEl,
     h('span.hud-card__name', null, name), CostRow(s, () => game.view.q.city.buildCost(e.id)), why);

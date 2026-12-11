@@ -7,7 +7,8 @@
   color: var(--mist-100); font-variant-numeric: tabular-nums; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none;
 }
 .k-root *, .k-root *::before, .k-root *::after { box-sizing: border-box; }
-.k-root button { font: inherit; color: inherit; -webkit-tap-highlight-color: transparent; }
+/* zero specificity: a reset must never beat component classes such as .k-btn--primary (colour) or .k-btn (font size) */
+:where(.k-root button) { font: inherit; color: inherit; -webkit-tap-highlight-color: transparent; }
 .k-root :focus-visible { outline: 2px solid var(--amber-400); outline-offset: 2px; }
 .k-layer { position: absolute; inset: 0; pointer-events: none; }
 .k-layer > * { pointer-events: auto; }

@@ -50,3 +50,13 @@ describe('tokens', () => {
     }
   });
 });
+
+describe('kit.css resets', () => {
+  it('element resets carry zero specificity so component classes (primary button colour, font size) win', async () => {
+    const { readFileSync } = await import('node:fs');
+    const css = readFileSync(new URL('../../src/ui/kit/kit.css', import.meta.url), 'utf8');
+    // a rule like `.k-root button { color: inherit }` (0,1,1) beats `.k-btn--primary` (0,1,0)
+    expect(css).not.toMatch(/(^|\})\s*\.k-root\s+(button|input|textarea|select)\b/m);
+    expect(css).toContain(':where(.k-root button)');
+  });
+});

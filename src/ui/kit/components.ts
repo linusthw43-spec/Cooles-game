@@ -116,6 +116,8 @@ export function Sheet(o: { title?: string; detent?: 'peek' | 'half' | 'full'; on
       if ((ev.target as Element).closest('button')) return;
       start = { id: ev.pointerId, x: ev.clientX, y: ev.clientY };
       shift = 0;
+      // keep the drag when the pointer leaves the header (mouse; touch is captured implicitly)
+      try { head.setPointerCapture(ev.pointerId); } catch { /* pointer already gone */ }
     });
     head.addEventListener('pointermove', (ev) => {
       if (!start || ev.pointerId !== start.id) return;
@@ -216,6 +218,8 @@ export function Typewriter(s: Scope, text: string, opts?: { cps?: number; onDone
   }, 50);
   s.listen(el, 'click', finish);                               // tap completes
   s.add(() => clearInterval(timer));
+  // reduced motion: the whole line at once
+  if (typeof document !== 'undefined' && document.querySelector?.('.k-root.is-reduced')) finish();
   return el;
 }
 

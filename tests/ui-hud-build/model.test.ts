@@ -83,7 +83,8 @@ describe('computeAlerts', () => {
     const one = computeAlerts({ ...calm, storage: [{ res: 'schrott', amount: 100, cap: 100, net: 1 }] });
     expect(one[0]).toMatchObject({ key: 'hud.alert.storage', open: { id: 'resource', params: { id: 'schrott' } } });
     const two = computeAlerts({ ...calm, storage: [{ res: 'schrott', amount: 100, cap: 100, net: 1 }, { res: 'bauteile', amount: 50, cap: 50, net: 0.2 }] });
-    expect(two[0]).toMatchObject({ key: 'hud.alert.storage.n', params: { n: 2 }, open: { id: 'storage' } });
+    // »Schrott und 1 weitere«: n counts the others, count all of them
+    expect(two[0]).toMatchObject({ key: 'hud.alert.storage.n', params: { res: 'schrott', n: 1 }, count: 2, open: { id: 'storage' } });
     expect(computeAlerts({ ...calm, idle: { workers: 2 } })).toEqual([]);
     expect(computeAlerts({ ...calm, idle: { workers: 3 } })[0]).toMatchObject({ key: 'hud.alert.idle', open: { id: 'build' } });
   });
