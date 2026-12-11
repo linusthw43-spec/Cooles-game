@@ -580,6 +580,27 @@ describe('content-story: specialists, pools, endings, legacy, tutorial', () => {
     for (const e of s.eide) { expect(e.pointsMul).toBeGreaterThan(1); expect(e.mods.length).toBeGreaterThan(0); }
   });
 
+  it('Eid »Ohne Zehrlicht« really puts the Zehrlampe out under the radius rule of 5.3', () => {
+    // r = spec.k > 0 ? max(0, spec.k + bonus) : 0 with bonus = (0 + Σ add) × Π(1 + mul): a `mul` alone never touches spec.k.
+    const mods = s.eide.find((e) => e.id === 'ohne_zehrlicht')!.mods.filter((m) => m.stat === 'lightRadius' && m.building === 'zehrlampe');
+    const helpers = 3;   // Ilka's lead, a Lichtpuls and more: any plausible positive bonus
+    const bonus = (helpers + mods.filter((m) => m.op === 'add').reduce((a, m) => a + m.value, 0))
+      * mods.filter((m) => m.op === 'mul').reduce((a, m) => a * (1 + m.value), 1);
+    const spec = city.buildings.zehrlampe.levels.flatMap((l) => (l.light ? [l.light.core, l.light.bright, l.light.dim] : []));
+    expect(spec.length).toBeGreaterThan(0);
+    for (const k of spec) expect(k > 0 ? Math.max(0, k + bonus) : 0).toBe(0);
+  });
+
+  it('no modifier multiplies a stat that is queried with base 0 (it would be a silent no-op)', () => {
+    const base0 = new Set(['lightRadius', 'expCheck', 'zuversicht', 'energyFlat']);
+    const all = [
+      ...s.legacyPerks.flatMap((p) => p.mods), ...s.eide.flatMap((e) => e.mods),
+      ...Object.values(s.endings).flatMap((e) => e.epilogue.mods),
+      ...Object.values(s.specialists).flatMap((sp) => [...sp.lead.mods, ...(sp.passive ?? []), ...(sp.onLeuchtfeuer ?? [])]),
+    ];
+    expect(all.filter((m) => m.op === 'mul' && base0.has(m.stat))).toEqual([]);
+  });
+
   it('tutorial: prompts, UI-note steps, the clock release, first Echo and first expedition early', () => {
     const ids = s.tutorial.map((t) => t.id);
     expect(s.tutorial.filter((t) => t.prompt === 'accent')).toHaveLength(1);
