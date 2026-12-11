@@ -5,9 +5,9 @@ import { setStrings } from '../../src/core';
 import type { ResearchBranch } from '../../src/core/ids';
 import {
   MAP_HOME, RESEARCH_CELL, SCREEN_IDS, achievementGroups, awayText, blockedByReserve, bookmarkLabel, breakdownRows, chanceTone, chapterParam, clampCrew,
-  cleanSaveText, codexEntries, crewBounds, datenkernLine, effectChips, eideMultiplier, endingLines, endingParam, enqueueCard, expeditionParam, expeditionPhase,
+  claimEffects, cleanSaveText, codexEntries, crewBounds, datenkernLine, effectChips, eideMultiplier, endingLines, endingParam, enqueueCard, expeditionParam, expeditionPhase,
   faehrteSteps, fogRadius, groupEchos, impactSummary, importErrorKey, indexParam, legacyBudget, markerPos, maxTradeAmount, moodShares, offlineLines, phaseTarget,
-  photoName, researchLayout, skillPips, stadtTab, stockGain, stringParam, suggestNext, toggleIn, visibleWachbuchTabs, volumeText, wachbuchTab, xpShare,
+  photoName, rankLine, researchLayout, skillPips, stadtTab, stockGain, stringParam, suggestNext, toggleIn, visibleWachbuchTabs, volumeText, wachbuchTab, xpShare,
 } from '../../src/ui/screens/model';
 
 beforeAll(() => {
@@ -227,5 +227,38 @@ describe('offline, settings, photo', () => {
     expect(bookmarkLabel({ id: 'vorabend' as never, chapter: 5 })).toBe('Lesezeichen am Vorabend');
     expect(photoName('Glühwürmchen Süd', 12.7)).toBe('afterlight-gluehwuermchen-sued-tag12.png');
     expect(photoName('', 1)).toBe('afterlight-stadt-tag1.png');
+  });
+});
+
+describe('claim haul (regression: ring extras and foray blueprints were missing from the unpacked chest)', () => {
+  it('lists everything the claim announced, once, in order, plus the silent haul effects', () => {
+    const echos = [{ k: 'echo', id: 'e_lampe', read: false }, { k: 'alltag', seed: 3, read: false, faded: false }] as never;
+    const fx = claimEffects({ schrott: 12 }, [
+      { type: 'expedition/claimed', id: 1, tier: 2, auto: false },
+      { type: 'wunderteil/found', n: 1 },
+      { type: 'codex/added', category: 'fundstuecke', id: 'f_uhr' },
+      { type: 'unlock/blueprint', id: 'bp_zier1' },
+      { type: 'echo/found', index: 1 },
+      { type: 'echo/found', index: 0 },
+      { type: 'echo/found', index: 7 },
+    ] as never, echos, [
+      { k: 'res', bundle: { schrott: 99 } }, { k: 'codex', category: 'fundstuecke', id: 'f_uhr' }, { k: 'lootMul', pct: 20 },
+      { k: 'status', who: 'leader', status: 'verletzt', minutes: 0 }, { k: 'zuversicht', delta: 3, days: 1, key: 'x' },
+    ] as never);
+    expect(fx.map((e) => e.k)).toEqual(['res', 'wunderteil', 'codex', 'blueprint', 'alltagsEcho', 'echo', 'status', 'zuversicht']);
+    expect(fx[0]).toEqual({ k: 'res', bundle: { schrott: 12 } });
+  });
+  it('an empty claim gives no chips', () => {
+    expect(claimEffects({}, [], [], [{ k: 'licht', n: -3 }] as never)).toEqual([]);
+  });
+});
+
+describe('rank line (regression: a pending rank-up read as »Höher geht es nicht«)', () => {
+  it('names the next threshold below the top rank, even when the Leuchtkraft already passed it', () => {
+    expect(rankLine({ rank: 0, leuchtkraft: 127.6, next: 28 }, 50)).toBe('127 von 28 Leuchtkraft bis zum nächsten Rang');
+    expect(rankLine({ rank: 3, leuchtkraft: 300, next: 448 }, 50)).toBe('300 von 448 Leuchtkraft bis zum nächsten Rang');
+  });
+  it('says so only at the top rank', () => {
+    expect(rankLine({ rank: 50, leuchtkraft: 60000, next: 55200 }, 50)).toBe('60.000 Leuchtkraft. Höher geht es nicht.');
   });
 });

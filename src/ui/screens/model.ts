@@ -6,6 +6,7 @@ import { EDICT_LOOKS } from '../../core/content';
 import type { NodeKind, ResearchDef, SpecialistDef } from '../../core/content';
 import type { EchoRef, Expedition } from '../../core/state';
 import type { OfflineSummary } from '../../core/sim';
+import type { SimEvent } from '../../core/events';
 import { CODEX_CATEGORIES } from '../../core/types';
 import type { Bundle, Effect, MemberStatus } from '../../core/types';
 import { fmtNum, t } from '../../core/strings';
@@ -196,6 +197,46 @@ export function effectChips(e: Effect, research: readonly Pick<ResearchDef, 'id'
 
 export function effectsChips(list: readonly Effect[], research: readonly Pick<ResearchDef, 'id' | 'blueprint'>[] = []): FxChip[] {
   return list.flatMap((e) => effectChips(e, research));
+}
+
+/** The line under the rank badge: the top rank says so, every other rank names the Leuchtkraft for the next one (also while a rank-up is pending). */
+export function rankLine(r: { rank: number; leuchtkraft: number; next: number }, maxRank: number): string {
+  const n = fmtNum(Math.floor(r.leuchtkraft));
+  return r.rank >= maxRank ? t('scr.stadt.rank.max', { n }) : t('scr.stadt.rank.next', { n, next: fmtNum(r.next) });
+}
+
+/** Effects of a claim the sim does not announce by event: they come from the trip's committed haul (and the first-clear rewards). */
+const CLAIM_SILENT = new Set<Effect['k']>(['zuversicht', 'residents', 'pool', 'rast', 'status']);
+
+/**
+ * What a claim actually brought, for the unpacked chest: the stock gain, everything the claim announced by event (echos, codex
+ * entries, blueprints, Wunderteile, specialists, places, districts, Splitter; ring extras and foray blueprints included, which the
+ * screen cannot predict), then the silent effects of the haul. Every announced item appears once, in the order of the claim.
+ */
+export function claimEffects(gain: Bundle, events: readonly SimEvent[], echos: readonly EchoRef[], silent: readonly Effect[]): Effect[] {
+  const out: Effect[] = [];
+  if (Object.keys(gain).length > 0) out.push({ k: 'res', bundle: gain });
+  for (const ev of events) {
+    switch (ev.type) {
+      case 'echo/found': {
+        const ref = echos[ev.index];
+        if (ref) out.push(ref.k === 'echo' ? { k: 'echo', id: ref.id } : { k: 'alltagsEcho' });
+        break;
+      }
+      case 'codex/added': out.push({ k: 'codex', category: ev.category, id: ev.id }); break;
+      case 'unlock/blueprint': out.push({ k: 'blueprint', id: ev.id }); break;
+      case 'unlock/building': out.push({ k: 'unlockBuilding', id: ev.id }); break;
+      case 'wunderteil/found': out.push({ k: 'wunderteil', n: ev.n }); break;
+      case 'specialist/joined': out.push({ k: 'specialist', id: ev.id }); break;
+      case 'node/revealed': out.push({ k: 'revealNode', id: ev.id }); break;
+      case 'district/sighted': out.push({ k: 'sightDistrict', id: ev.id }); break;
+      case 'district/opened': out.push({ k: 'openDistrict', id: ev.id }); break;
+      case 'splitter/recovered': out.push({ k: 'splitter', bindung: 0 }); break;
+      default: break;
+    }
+  }
+  for (const e of silent) if (CLAIM_SILENT.has(e.k)) out.push(e);
+  return out;
 }
 
 /** Positive stock changes between two snapshots (the haul as it actually arrived in storage, Funken included). */

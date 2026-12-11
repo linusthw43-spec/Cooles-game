@@ -2,17 +2,15 @@
 // Both share one dialog: illustration, typewriter text, options with the exact chance, outcome with reward chips, »Zweiter Blick«.
 import type { EventPresentation } from '../../core/queries';
 import type { Effect } from '../../core/types';
+import type { SimEvent } from '../../core/events';
 import { fmtNum, t } from '../../core/strings';
 import { Button, Icon, Scope, Typewriter, h, onTap } from '../kit';
 import type { UiPort } from '../kit';
 import { illustration } from './art';
-import { chanceTone, effectsChips, expeditionParam, stockGain } from './model';
+import { chanceTone, claimEffects, effectsChips, expeditionParam, stockGain } from './model';
 import { card, fxChips, paragraphs, run } from './shared';
 
 type Mode = 'funk' | 'bericht';
-
-/** Effects that only shape the trip itself (pools, loot factor, skill bonus) are not part of the haul shown at the fire. */
-const TRIP_ONLY = new Set<Effect['k']>(['res', 'licht', 'proviant', 'lootMul', 'skill']);
 
 export function registerEvents(ui: UiPort): void {
   const { game } = ui.deps;
@@ -138,12 +136,15 @@ export function registerEvents(ui: UiPort): void {
         onTap: () => {
           const before = { ...game.view.state.res };
           const wasCleared = game.view.state.expeditions.nodes[exp.exp.node]?.cleared ?? false;
-          const kept = exp.exp.haul.filter((e) => !TRIP_ONLY.has(e.k));
-          const uniques = def && !wasCleared && !exp.exp.foray && !exp.exp.recalled ? def.rewards.filter((e) => !TRIP_ONLY.has(e.k)) : [];
-          const r = run(ui, { type: 'expedition/claim', id });
+          const uniques = def && !wasCleared && !exp.exp.foray && !exp.exp.recalled ? def.rewards : [];
+          const silent = [...uniques, ...exp.exp.haul];
+          // CONTRACT-GAP: the claim returns no list of what it granted; it announces it by events, synchronously inside the dispatch
+          const heard: SimEvent[] = [];
+          const off = game.events.onAny((ev) => { heard.push(ev); });
+          let r: ReturnType<typeof run>;
+          try { r = run(ui, { type: 'expedition/claim', id }); } finally { off(); }
           if (!r.ok) return;
-          const gain = stockGain(before, game.view.state.res);
-          unpacked([{ k: 'res', bundle: gain }, ...uniques, ...kept]);
+          unpacked(claimEffects(stockGain(before, game.view.state.res), heard, game.view.state.story.echos, silent));
         },
       }));
     }

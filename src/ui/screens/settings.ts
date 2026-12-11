@@ -134,6 +134,10 @@ export function registerSettings(ui: UiPort): void {
       let url: string | null = null;
       s.add(() => { if (url) URL.revokeObjectURL(url); });
       let busy = false;
+      let alive = true;
+      s.add(() => { alive = false; });
+      let ps: Scope | null = null;                 // scope of the preview's buttons, disposed when the preview goes
+      const hidePreview = (): void => { preview.hidden = true; chrome.hidden = false; ps?.dispose(); ps = null; };
       const close = h('button.k-btn.k-btn--ghost.scr-photo__close', { type: 'button', 'aria-label': t('btn.close'), 'data-anchor': 'photo.close' }, Icon('close', 22));
       onTap(close, () => ui.close('photo'), { sfx: 'ui.close' });
       const hint = h('p.scr-photo__hint', null, t('scr.photo.hint'));
@@ -149,8 +153,10 @@ export function registerSettings(ui: UiPort): void {
         chrome.classList.add('is-capturing');
         // one frame without the chrome, then capture
         requestAnimationFrame(() => {
+          if (!alive) { busy = false; return; }
           // CONTRACT-GAP: RenderPort.capturePhoto takes no framing or time of day; photo mode shoots the current view with the HUD hidden.
           render.capturePhoto().then((bytes) => {
+            if (!alive) return;                      // the screen was closed while the frame was read back
             flash.classList.remove('is-on');
             void flash.offsetWidth;
             flash.classList.add('is-on');
@@ -167,23 +173,25 @@ export function registerSettings(ui: UiPort): void {
         url = URL.createObjectURL(new Blob([copy.buffer], { type: 'image/png' }));
         const name = photoName(game.view.state.settings.name || t('scr.stadt.unnamed'), game.view.clock.day + 1);
         const img = h('img.scr-photo__img', { src: url, alt: t('scr.photo.preview') });
-        const ps = s.child();
+        ps?.dispose();
+        const bs = s.child();
+        ps = bs;
         const actions = h('div.scr-photo__actions');
         if (platform.share) {
           const share = platform.share;
-          actions.append(Button(ps, { label: t('scr.photo.share'), icon: 's-share', kind: 'primary', anchor: 'photo.share', onTap: () => { share.file(bytes, 'image/png', name).catch(() => ui.toast(t('scr.photo.failed'), { kind: 'warn' })); } }));
+          actions.append(Button(bs, { label: t('scr.photo.share'), icon: 's-share', kind: 'primary', anchor: 'photo.share', onTap: () => { share.file(bytes, 'image/png', name).catch(() => ui.toast(t('scr.photo.failed'), { kind: 'warn' })); } }));
         } else {
           const a = h('a.k-btn.k-btn--primary.scr-photo__save', { href: url, download: name, 'data-anchor': 'photo.save' }, Icon('s-download', 20), h('span', null, t('scr.photo.save')));
           actions.append(a);
         }
-        actions.append(Button(ps, { label: t('scr.photo.again'), icon: 's-camera', kind: 'ghost', anchor: 'photo.again', onTap: () => { preview.hidden = true; chrome.hidden = false; ps.dispose(); } }));
+        actions.append(Button(bs, { label: t('scr.photo.again'), icon: 's-camera', kind: 'ghost', anchor: 'photo.again', onTap: hidePreview }));
         preview.replaceChildren(h('div.scr-photo__frame', null, img, h('span.scr-photo__name', null, name, ' · ', t('scr.photo.size', { kb: fmtNum(Math.max(1, Math.round(bytes.byteLength / 1024))) }))), actions);
         preview.hidden = false;
         chrome.hidden = true;
       }
 
       const el = h('section.scr-photo', { role: 'dialog', 'aria-label': t('scr.photo.title') }, flash, chrome, preview);
-      return { el, scope: s, onBack: () => { if (!preview.hidden) { preview.hidden = true; chrome.hidden = false; return true; } return false; } };
+      return { el, scope: s, onBack: () => { if (!preview.hidden) { hidePreview(); return true; } return false; } };
     },
   });
 }

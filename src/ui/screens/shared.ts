@@ -139,3 +139,23 @@ export function slot(s: Scope): () => Scope {
   let c: Scope | null = null;
   return () => { c?.dispose(); c = s.child(); return c; };
 }
+
+/** Keeps the active tab of a sideways-scrolling tab row in view (a screen opened on a later tab, e.g. `wachbuch { tab: 'erfolge' }` at 360 px). */
+export function keepTabInView(s: Scope, host: HTMLElement, active: () => string): void {
+  let live = true;
+  s.add(() => { live = false; });
+  s.bind(active, () => {
+    requestAnimationFrame(() => {
+      if (!live) return;
+      const b = host.querySelector<HTMLElement>('.k-tab.is-active');
+      // the row itself or its frame wrapper scrolls, whichever overflows
+      let sc = b?.parentElement ?? null;
+      for (let up = 0; sc && up < 3 && sc.scrollWidth <= sc.clientWidth + 1; up++) sc = sc.parentElement;
+      if (!b || !sc || sc.scrollWidth <= sc.clientWidth + 1) return;
+      const br = b.getBoundingClientRect();
+      const cr = sc.getBoundingClientRect();
+      if (br.left < cr.left) sc.scrollLeft -= cr.left - br.left + 16;
+      else if (br.right > cr.right) sc.scrollLeft += br.right - cr.right + 16;
+    });
+  });
+}

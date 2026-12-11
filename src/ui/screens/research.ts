@@ -85,12 +85,14 @@ export function registerResearch(ui: UiPort): void {
         return h('div.scr-qi__wrap', null, b, x);
       });
       const suggestion = h('div.scr-queue__hint');
+      const freshSuggestion = slot(s);
       s.bind(() => { const rq = q().economy.researchQueue(); return rq.queue.length === 0 ? rq.suggestion ?? '-' : ''; }, (v) => {
+        const ss = freshSuggestion();
         suggestion.replaceChildren();
         suggestion.hidden = v === '';
         if (v === '') return;
         if (v === '-') { suggestion.append(h('span', null, t('scr.research.empty'))); return; }
-        const b = Button(s, { label: t('scr.research.suggest', { name: t('research.' + v + '.name') }), icon: 'plus', kind: 'ghost', anchor: 'research.suggestion', onTap: () => { run(ui, { type: 'research/enqueue', id: v }); } });
+        const b = Button(ss, { label: t('scr.research.suggest', { name: t('research.' + v + '.name') }), icon: 'plus', kind: 'ghost', anchor: 'research.suggestion', onTap: () => { run(ui, { type: 'research/enqueue', id: v }); } });
         suggestion.append(h('span', null, t('scr.research.suggestLead', { KI: q().narrative.kiName() })), b);
       });
       const dk = h('div.scr-dk', { 'data-anchor': 'research.datenkerne' });

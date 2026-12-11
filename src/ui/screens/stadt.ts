@@ -5,9 +5,9 @@ import type { DistrictId, EdictId, GoodId, PraegungId } from '../../core/ids';
 import { fmtNum, fmtRate, t } from '../../core/strings';
 import { Button, CostRow, Icon, Meter, Scope, Stepper, Tabs, h, onTap } from '../kit';
 import type { UiPort } from '../kit';
-import { STADT_TABS, breakdownRows, maxTradeAmount, stadtTab } from './model';
+import { STADT_TABS, breakdownRows, maxTradeAmount, rankLine, stadtTab } from './model';
 import type { StadtTab } from './model';
-import { frame, pill, reasonText, run, section, slot } from './shared';
+import { frame, keepTabInView, pill, reasonText, run, section, slot } from './shared';
 
 const TAB_ICON: Record<StadtTab, string> = { zuversicht: 's-heart', erlasse: 's-flag', praegung: 's-grid', rang: 's-crown' };
 
@@ -159,7 +159,7 @@ export function registerStadt(ui: UiPort): void {
         h('div.scr-rank__badge', null, h('span.scr-rank__nr', null, fmtNum(r.rank)), h('span.scr-rank__label', null, t('scr.stadt.rank'))),
         h('div.scr-rank__text', null,
           h('h3.scr-rank__title', null, t('rank.' + r.rank + '.title')),
-          h('p.scr-hint', null, r.next > r.leuchtkraft ? t('scr.stadt.rank.next', { n: fmtNum(Math.floor(r.leuchtkraft)), next: fmtNum(r.next) }) : t('scr.stadt.rank.max', { n: fmtNum(Math.floor(r.leuchtkraft)) }))));
+          h('p.scr-hint', null, rankLine(r, v().content.balance.rank.max))));
     });
     const meter = Meter(s, { value: () => { const r = q().economy.rank(); return r.next > 0 ? Math.min(1, r.leuchtkraft / r.next) : 1; }, tone: () => 'amber' });
     const parts = h('div.scr-bd', { role: 'list' });
@@ -193,6 +193,7 @@ export function registerStadt(ui: UiPort): void {
         ts.refresh();
       };
       const tabs = Tabs(s, { tabs: STADT_TABS.map((id) => ({ id, label: t('scr.stadt.tab.' + id), icon: TAB_ICON[id] })), active: () => tab, onSelect: (id) => { tab = id as StadtTab; show(); s.refresh(); } });
+      keepTabInView(s, tabs, () => tab);
       // CONTRACT-GAP: HUD navigation has no entry to trade, photo or settings; the Stadt header carries them.
       const trade = Button(s, { icon: 's-trade', kind: 'ghost', anchor: 'stadt.trade', onTap: () => ui.open('trade') });
       trade.setAttribute('aria-label', t('scr.trade.title'));

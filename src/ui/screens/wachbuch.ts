@@ -7,7 +7,7 @@ import { Button, Icon, Meter, Portrait, Scope, Tabs, TextField, h, onTap } from 
 import type { UiPort } from '../kit';
 import { achievementGroups, codexEntries, echoCounts, faehrteSteps, groupEchos, indexParam, visibleWachbuchTabs, wachbuchTab } from './model';
 import type { EchoGroupKey, WachbuchTab } from './model';
-import { card, frame, paragraphs, pill, run, section, slot } from './shared';
+import { card, frame, keepTabInView, paragraphs, pill, run, section, slot } from './shared';
 
 const TAB_ICON: Record<WachbuchTab, string> = {
   echos: 's-echo', stimmen: 's-person', orte: 'map', fundstuecke: 's-box', sternbilder: 's-stars', andenken: 's-heart', chronik: 's-quill', erfolge: 's-crown',
@@ -35,14 +35,16 @@ export function registerWachbuch(ui: UiPort): void {
   function echosTab(s: Scope): HTMLElement {
     const root = h('div.scr-wb');
     const gauge = h('div.scr-nl');
+    const freshGauge = slot(s);
     s.bind(() => { const n = q().narrative.nachleuchten(); return n ? `${Math.round(n.pct)}|${Math.round(n.zehrLoss)}` : ''; }, (k) => {
+      const gs = freshGauge();
       gauge.replaceChildren();
       gauge.hidden = k === '';
       const n = q().narrative.nachleuchten();
       if (!n) return;
       gauge.append(
         h('div.scr-nl__head', null, Icon('s-echo', 20), h('span.scr-nl__title', null, t('scr.wachbuch.nl.title')), h('b.scr-nl__pct', null, t('unit.percent', { n: Math.round(n.pct) }))),
-        Meter(s, { value: () => (q().narrative.nachleuchten()?.pct ?? 0) / 100, tone: () => 'violet' }),
+        Meter(gs, { value: () => (q().narrative.nachleuchten()?.pct ?? 0) / 100, tone: () => 'violet' }),
         h('p.scr-hint', null, t('scr.wachbuch.nl.desc')),
         n.zehrLoss >= 0.5 ? h('p.scr-note', { 'data-tone': 'warn' }, Icon('alert', 16), h('span', null, t('scr.wachbuch.nl.zehr', { n: fmtNum(n.zehrLoss, 1) }))) : '');
     });
@@ -243,10 +245,14 @@ export function registerWachbuch(ui: UiPort): void {
         body.scrollTop = 0;
         tabScope.refresh();
       };
+      const tabsSlot = slot(s);
       s.bind(() => visibleWachbuchTabs(counts()).join(','), (list) => {
         const tabs = list.split(',') as WachbuchTab[];
         if (!tabs.includes(tab)) tab = 'echos';
-        tabsHost.replaceChildren(Tabs(s, { tabs: tabs.map((id) => ({ id, label: t('scr.wachbuch.tab.' + id), icon: TAB_ICON[id] })), active: () => tab, onSelect: (id) => { tab = id as WachbuchTab; show(); s.refresh(); } }));
+        const ts = tabsSlot();
+        tabsHost.replaceChildren(Tabs(ts, { tabs: tabs.map((id) => ({ id, label: t('scr.wachbuch.tab.' + id), icon: TAB_ICON[id] })), active: () => tab, onSelect: (id) => { tab = id as WachbuchTab; show(); s.refresh(); } }));
+        keepTabInView(ts, tabsHost, () => tab);
+        ts.refresh();
       });
       const legacy = Button(s, { label: t('scr.legacy.short'), icon: 's-key', kind: 'ghost', anchor: 'wachbuch.legacy', onTap: () => ui.open('legacy') });
       s.bind(() => v().state.story.ending !== null, (on) => { legacy.hidden = !on; });

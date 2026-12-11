@@ -257,7 +257,16 @@ export function registerExpeditions(ui: UiPort): void {
       };
       const bounds = () => crewBounds(def.crew, q().narrative.teams().crewAvailable);
       sel.crew = clampCrew(sel.crew, bounds());
-      const fc = () => q().narrative.forecast(def.id, sel.leader, sel.crew, sel.supply, foray);
+      // the forecast is read by eight bindings per refresh: computed once per tick and selection
+      type Forecast = ReturnType<ReturnType<typeof q>['narrative']['forecast']>;
+      let fcKey = '';
+      let fcVal: Forecast | null = null;
+      let fcView: unknown = null;
+      const fc = (): Forecast => {
+        const key = `${game.view.state.time.tick}|${sel.leader ?? ''}|${sel.crew}|${sel.supply}|${game.view.state.res.nahrung}|${game.view.state.res.funken}`;
+        if (fcVal === null || key !== fcKey || fcView !== game.view) { fcVal = q().narrative.forecast(def.id, sel.leader, sel.crew, sel.supply, foray); fcKey = key; fcView = game.view; }
+        return fcVal;
+      };
       const update = (): void => s.refresh();
 
       // leader

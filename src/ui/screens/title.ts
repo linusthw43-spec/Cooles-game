@@ -6,7 +6,7 @@ import { Button, Icon, Scope, h, onTap } from '../kit';
 import type { UiPort } from '../kit';
 import { leuchtschrift } from './leuchtschrift';
 import { CREDIT_ROWS, bookmarkLabel } from './model';
-import { card, confirmButton, frame, paragraphs, segmented } from './shared';
+import { card, confirmButton, frame, paragraphs, segmented, slot } from './shared';
 
 export function registerTitle(ui: UiPort): void {
   const { game, audio } = ui.deps;
@@ -20,12 +20,14 @@ export function registerTitle(ui: UiPort): void {
       const go = (fn: () => void): void => { audio.unlock(); fn(); };
       const actions = h('div.scr-title__actions');
       const marks = h('div.scr-title__marks');
+      const fresh = slot(s);                                      // the buttons are rebuilt on every save and sim swap
       const render = (): void => {
+        const bs = fresh();
         actions.replaceChildren();
         const has = game.hasSave('main');
-        if (has) actions.appendChild(Button(s, { label: t('scr.title.continue'), icon: 's-play', kind: 'primary', anchor: 'title.continue', onTap: () => go(() => { if (!game.continueGame('main')) ui.toast(t('scr.title.loadFailed'), { kind: 'warn' }); }) }));
-        if (game.hasSave('branch')) actions.appendChild(Button(s, { label: t('scr.title.branch'), icon: 's-route', anchor: 'title.branch', onTap: () => go(() => { if (!game.continueGame('branch')) ui.toast(t('scr.title.loadFailed'), { kind: 'warn' }); }) }));
-        actions.appendChild(Button(s, { label: t('scr.title.new'), icon: 's-fire', kind: has ? 'ghost' : 'primary', anchor: 'title.new', onTap: () => go(() => ui.open('newgame')) }));
+        if (has) actions.appendChild(Button(bs, { label: t('scr.title.continue'), icon: 's-play', kind: 'primary', anchor: 'title.continue', onTap: () => go(() => { if (!game.continueGame('main')) ui.toast(t('scr.title.loadFailed'), { kind: 'warn' }); }) }));
+        if (game.hasSave('branch')) actions.appendChild(Button(bs, { label: t('scr.title.branch'), icon: 's-route', anchor: 'title.branch', onTap: () => go(() => { if (!game.continueGame('branch')) ui.toast(t('scr.title.loadFailed'), { kind: 'warn' }); }) }));
+        actions.appendChild(Button(bs, { label: t('scr.title.new'), icon: 's-fire', kind: has ? 'ghost' : 'primary', anchor: 'title.new', onTap: () => go(() => ui.open('newgame')) }));
         marks.replaceChildren();
         for (const b of game.bookmarks()) {
           const btn = h('button.scr-title__mark', { type: 'button', 'data-anchor': 'title.bookmark.' + b.id }, Icon('s-pin', 18), h('span', null, bookmarkLabel(b)));
