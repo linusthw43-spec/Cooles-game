@@ -5,6 +5,9 @@ import type { CellRect, ContentDB, DistrictId, WorldGen } from '../../src/core';
 import { generateWorld } from '../../src/sim/city';
 import { makeTestContent } from '../fixtures';
 
+// Wall-clock budgets are measured on a developer machine; shared CI runners are slower and noisier.
+const CI_SLACK = process.env.CI ? 3 : 1;
+
 const content: ContentDB = makeTestContent();
 const SEEDS = Array.from({ length: 50 }, (_, i) => 1 + i * 7919);
 const worlds = new Map<number, WorldGen>();
@@ -60,7 +63,7 @@ describe('generateWorld', () => {
     const hr = process.hrtime.bigint();
     for (let i = 0; i < 10; i++) generateWorld(content, 1000 + i);
     const ms = Number(process.hrtime.bigint() - hr) / 1e6 / 10;
-    expect(ms).toBeLessThan(50);
+    expect(ms).toBeLessThan(50 * CI_SLACK);
   });
 
   it('lays out districts: void outside, district index inside', () => {

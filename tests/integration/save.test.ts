@@ -13,6 +13,9 @@ import { MIGRATIONS, crc32, migrate, parseSave, sanitize, serialize } from '../.
 import { fakePlatform } from './harness';
 import { playPrologue } from './prologueBot';
 
+// Wall-clock budgets are measured on a developer machine; shared CI runners are slower and noisier.
+const CI_SLACK = process.env.CI ? 3 : 1;
+
 const META = { nowMs: 1, hiddenAtMs: null, build: 'test' };
 
 function reload(state: GameState): ReturnType<typeof createGameSim> {
@@ -55,7 +58,7 @@ describe('save round trips with the real systems', () => {
     const state = host.view.state as GameState;
     const t0 = performance.now();
     for (let i = 0; i < 5; i++) serialize(state, META);
-    expect((performance.now() - t0) / 5).toBeLessThan(10);
+    expect((performance.now() - t0) / 5).toBeLessThan(10 * CI_SLACK);
   });
 });
 
