@@ -51,6 +51,7 @@ function tick(ctx: SimContext): void {
     rt.lumpAvg += (lump * 240 - rt.lumpAvg) / 1200;
 
     expireBoosts(ctx);
+    if (state.light.blass.length !== rt.blassLen) rt.stale = true;   // Zehrlampen turned cells into Blassland: comfort changes
     if (rt.stale) refreshStructure(ctx, rt);
     else if (rt.workStale) refreshWorkforce(ctx, rt);
     runProduction(ctx, rt, true);

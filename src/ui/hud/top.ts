@@ -251,7 +251,7 @@ export function registerTop(hud: Hud): void {
       const row2 = h('div.hud-row2', null, lager, goal, people);
 
       // ---- coach card (tutorial text) and aggregated alerts
-      const coach = h('div.hud-coachslot');
+      const coach = h('div.hud-coachslot', { 'data-inset': 'top' });   // the coach card covers the map: focus points and the reticle sit below it
       mountCoachCard(hud, scope, coach);
       const alerts = h('div.hud-alerts', { 'data-anchor': 'hud.alerts', role: 'status' });
       let alertCache: Alert[] = [];

@@ -12,6 +12,7 @@ import type { BuildEntry } from './model';
 import { buildCards, buildTabs, lockReason, repeatStep, ringCells } from './model';
 import type { Hud } from './shared';
 import { fresh, reasonText } from './shared';
+import { stepCell } from './talk';
 
 export const CATEGORY_ICON: Record<BuildCategory, string> = {
   licht: 'sun', energie: 'energy', versorgung: 'res.nahrung', wohnen: 'city', produktion: 'hammer', logistik: 'storage', wissen: 'flask', erkundung: 'map', gemeinschaft: 'people', dekor: 'star',
@@ -329,7 +330,12 @@ export function registerBuild(hud: Hud): void {
 // CONTRACT-GAP: no rule says where a new placement starts (PlacementSpec.at is optional); the HUD picks the nearest valid cell
 function freeSpot(hud: Hud, building: BuildingId, rot: Rot): { x: number; y: number } | null {
   const c = hud.render.camera.get();
-  for (const cell of ringCells(Math.floor(c.tx), Math.floor(c.tz), 12, MAP_W)) {
+  // Prologue step »mast«: the first Lichtmast starts at the edge of the light towards the start Echo, so that
+  // confirming the suggested cell lights the Echo the next step asks for (otherwise the Echo can stay in the fog).
+  const tut = hud.game.view.state.story.tutorial;
+  const echo = building === 'lichtmast' && !tut.done && tut.step === 'mast' ? stepCell(hud, 'startEcho') : null;
+  const origin = echo ?? { x: Math.floor(c.tx), y: Math.floor(c.tz) };
+  for (const cell of ringCells(origin.x, origin.y, echo ? 24 : 12, MAP_W)) {
     const r = hud.game.view.q.city.canPlace(building, cell.x, cell.y, rot);
     if (r.ok || r.reason === 'cost') return cell;
   }

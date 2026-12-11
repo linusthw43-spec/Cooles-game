@@ -14,6 +14,7 @@ export const LAYERS = ['labels', 'hud', 'sheet', 'full', 'modal', 'toast', 'coac
 export type LayerName = (typeof LAYERS)[number];
 
 const TOAST_MAX = 3;
+const TOAST_ARM_MS = 450;
 const TOAST_MS = 3800;
 
 interface Open { id: UiScreenId; def: ScreenDef; el: HTMLElement; scope: Scope; onBack?: () => boolean }
@@ -185,7 +186,9 @@ export function createUiRoot(root: HTMLElement, deps: UiDeps): UiPort {
         focus ? h('span.k-toast__go', { 'aria-label': t('btn.show') }, Icon('chevron', 16)) : null);
       if (focus) {
         node.classList.add('is-action');
-        node.addEventListener('click', () => { node.remove(); ui.focus(focus); });
+        // a toast raised by a tap appears under the finger before that tap's click fires: it only takes taps after a moment
+        setTimeout(() => node.classList.add('is-live'), TOAST_ARM_MS);
+        node.addEventListener('click', () => { if (!node.classList.contains('is-live')) return; node.remove(); ui.focus(focus); });
       }
       layers.toast.appendChild(node);
       while (layers.toast.childElementCount > TOAST_MAX) layers.toast.firstElementChild?.remove();

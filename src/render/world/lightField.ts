@@ -132,7 +132,7 @@ export class LightField {
       }
     }
     const dark = this.darkPerChunk;
-    const before = this.darkSignature();
+    const beforeLo = this.darkBits(0), beforeHi = this.darkBits(32);
     dark.fill(0);
     const cw = MAP_W / CHUNK;
     for (let y = 0; y < MAP_H; y++) {
@@ -143,14 +143,14 @@ export class LightField {
         if (lv[row + x]! < 1.3) dark[crow + Math.floor(x / CHUNK)]! += 1;
       }
     }
-    if (this.darkSignature() !== before) this.darkVersion++;
+    if (this.darkBits(0) !== beforeLo || this.darkBits(32) !== beforeHi) this.darkVersion++;
   }
 
-  /** Bit set of chunks that still hold unlit cells (changes rarely; drives the fog index buffer). */
-  private darkSignature(): string {
-    let lo = 0, hi = 0;
+  /** Bit set of 32 chunks from `from` that still hold unlit cells (changes rarely; drives the fog index buffer). No allocation. */
+  private darkBits(from: number): number {
+    let bits = 0;
     const dark = this.darkPerChunk;
-    for (let i = 0; i < 32; i++) { if (dark[i]! > 0) lo |= 1 << i; if (dark[i + 32]! > 0) hi |= 1 << i; }
-    return lo + ':' + hi;
+    for (let i = 0; i < 32; i++) if (dark[from + i]! > 0) bits |= 1 << i;
+    return bits;
   }
 }

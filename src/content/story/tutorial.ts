@@ -10,7 +10,7 @@ export const tutorial: TutorialStepDef[] = [
   { id: 'farbe', prompt: 'accent', completeWhen: { k: 'flag', id: 'ui_accent_chosen' } },
   { id: 'kamera', completeWhen: { k: 'flag', id: 'ui_camera_moved' } },
   { id: 'truemmer', cell: 'nearestRubble', completeWhen: stat('rubbleCleared', 3) },
-  { id: 'mast', anchor: 'build.card.lichtmast', cell: 'leuchtfeuer', completeWhen: built('lichtmast') },
+  { id: 'mast', anchor: 'build.card.lichtmast', cell: 'startEcho', completeWhen: built('lichtmast') },
   { id: 'echo', cell: 'startEcho', completeWhen: { k: 'echos', min: 1 }, effects: [{ k: 'unlockFeature', id: 'expeditions' }] },
   { id: 'halde', anchor: 'build.card.bergungshof', cell: 'schrotthalde', completeWhen: built('bergungshof') },
   { id: 'aufbruch', anchor: 'nav.expeditions', completeWhen: stat('expeditionsLaunched', 1), effects: [{ k: 'pool', id: 'pool_k0_lichtsucher' }] },

@@ -17,7 +17,7 @@ function loadPlaywright() {
 }
 
 const ROOT = path.resolve(__dirname, '..', '..');
-const PORT = 4173;
+const PORT = Number(process.env.AFTERLIGHT_E2E_PORT) || 4173;   // override when several previews run side by side
 const BASE = `http://127.0.0.1:${PORT}/`;
 
 function ping() {

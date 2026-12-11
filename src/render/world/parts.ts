@@ -139,7 +139,8 @@ export function createFog(shared: SharedUniforms, noise: THREE.Texture, soft: TH
     mats.push(mat);
     return still(new THREE.Mesh(geo, mat), RENDER_ORDER.fog0 + i);
   });
-  let signature = '';
+  const signature = new Uint8Array(CX * CY);                       // covered chunks of the current index buffer
+  let signed = false;
   return {
     meshes,
     setSheets(n, visible) {
@@ -149,7 +150,7 @@ export function createFog(shared: SharedUniforms, noise: THREE.Texture, soft: TH
     },
     /** Index buffer over the chunks that still hold unlit cells (plus their neighbours, because the pattern is warped) and the skirt around the map. */
     setChunks(dark) {
-      let sig = '';
+      let changed = !signed;
       const arr = index.array as Uint16Array;
       let n = 0;
       for (let cy = 0; cy < CY; cy++) for (let cx = 0; cx < CX; cx++) {
@@ -159,13 +160,14 @@ export function createFog(shared: SharedUniforms, noise: THREE.Texture, soft: TH
           if (nx < 0 || ny < 0 || nx >= CX || ny >= CY) any = true;        // the map border always faces the dark
           else if (dark[ny * CX + nx]! > 0) any = true;
         }
-        sig += any ? '1' : '0';
+        const ci = cy * CX + cx, v = any ? 1 : 0;
+        if (signature[ci] !== v) { signature[ci] = v; changed = true; }
         if (!any) continue;
         const a = cy * (CX + 1) + cx, b = a + 1, c = a + CX + 1, d = c + 1;
         arr[n++] = a; arr[n++] = c; arr[n++] = b; arr[n++] = b; arr[n++] = c; arr[n++] = d;
       }
-      if (sig === signature) return;
-      signature = sig;
+      if (!changed) return;
+      signed = true;
       for (let q = 0; q < 4; q++) {
         const a = skirtBase + q * 4;
         arr[n++] = a; arr[n++] = a + 3; arr[n++] = a + 1; arr[n++] = a + 1; arr[n++] = a + 3; arr[n++] = a + 2;

@@ -221,6 +221,7 @@ export function refreshStructure(ctx: SimContext, rt: Runtime): void {
   const { state, derived, content, balance } = ctx;
   const E = derived.econ;
   const blass = state.light.blass.length > 0 ? new Set(state.light.blass) : null;
+  rt.blassLen = state.light.blass.length;
   const storage = {} as Record<ResourceId, number>;
   for (const r of RESOURCES) storage[r] = 0;
 

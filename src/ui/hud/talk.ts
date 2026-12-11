@@ -280,8 +280,10 @@ export function mountCoachCard(hud: Hud, scope: Scope, slot: HTMLElement): void 
 
   // coach marks follow their target at 10 Hz (transform only)
   let cellCache: { step: string; at: number; cell: Cell | null } = { step: '', at: 0, cell: null };
+  const covering = [uiLayer('full'), uiLayer('modal')];
   scope.bind(() => {
     if (game.mode !== 'game') return '';
+    if (covering.some((l) => l && l.childElementCount > 0)) return '';   // a full screen or a modal hides the world and the HUD: no marks over it
     const tut = game.view.q.narrative.tutorial();
     if (!tut) return '';
     const step = tut.step;

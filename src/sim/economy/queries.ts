@@ -12,6 +12,7 @@ import { edictInfo, tradeQuote, tradeRatio, volumeLeft } from './trade';
 
 /** Lazy refresh (7.3): structure first, then a dry production pass so that efficiency, status and rates match the new structure. */
 export function ensure(ctx: SimContext, rt: Runtime): void {
+  if (ctx.state.light.blass.length !== rt.blassLen) rt.stale = true;   // Blassland costs comfort (12.3 step 13)
   if ((!rt.stale && !rt.workStale) || rt.refreshing) return;
   rt.refreshing = true;
   try {

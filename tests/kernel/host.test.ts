@@ -22,6 +22,19 @@ function fakePlatform(): Platform & { data: Map<string, string>; clock: { now: n
   };
 }
 
+/** A cell next to the Leuchtfeuer where the real placement rules accept the building (lit, explored, free). */
+function freeCell(host: { view: { state: { buildings: { list: readonly { type: string; x: number; y: number }[] } }; q: { city: { canPlace(b: 'lichtmast', x: number, y: number, rot: 0): { ok: boolean } } } } }, building: 'lichtmast'): { x: number; y: number } {
+  const beacon = host.view.state.buildings.list.find((b) => b.type === 'leuchtfeuer')!;
+  for (let r = 2; r < 12; r++) {
+    for (let dy = -r; dy <= r; dy++) {
+      for (let dx = -r; dx <= r; dx++) {
+        if (host.view.q.city.canPlace(building, beacon.x + dx, beacon.y + dy, 0).ok) return { x: beacon.x + dx, y: beacon.y + dy };
+      }
+    }
+  }
+  throw new Error('no free cell near the Leuchtfeuer');
+}
+
 describe('GameHost', () => {
   it('always holds a sim: the attract sim rejects commands and is never saved', async () => {
     const platform = fakePlatform();
@@ -48,7 +61,8 @@ describe('GameHost', () => {
     expect(seen).toEqual(['app/simReplaced', 'app/saved']);
     expect(sim).toContain('game/started');
     expect(host.view.state.seed).toBe(5);
-    expect(host.dispatch({ type: 'build/place', building: 'lichtmast', x: 58, y: 58, rot: 0 }).ok).toBe(true);
+    const spot = freeCell(host, 'lichtmast');
+    expect(host.dispatch({ type: 'build/place', building: 'lichtmast', x: spot.x, y: spot.y, rot: 0 }).ok).toBe(true);
     expect(sim).toContain('building/placed');
     for (let i = 0; i < 4; i++) expect(host.step(250)).toBeCloseTo(0);   // one tick per 250 ms; a longer frame is clamped to 250 ms
     expect(host.step(1000)).toBeCloseTo(0);

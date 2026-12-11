@@ -189,6 +189,25 @@ describe('Datenkern reserve', () => {
   });
 });
 
+describe('Datenkern reserve: regressions', () => {
+  it('a story node queued behind a voluntary node that waits for the reserve goes first instead of being stuck', () => {
+    const l = lab({ chapter: 1 });
+    grant(l.sim, { datenkerne: 3, wissen: 5000 });
+    l.sim.dispatch({ type: 'research/enqueue', id: 'ha1' });
+    l.seconds(1);
+    expect(l.sim.state.research.done).toContain('ha1');
+    grant(l.sim, { wissen: -l.res('wissen') });
+    expect(l.sim.dispatch({ type: 'research/enqueue', id: 'en1' })).toEqual({ ok: true });   // fine in chapter 1
+    l.state.story.chapter = 2;                                           // ha2 is reserved now: en1 may not pay
+    expect(l.sim.dispatch({ type: 'research/enqueue', id: 'ha2' })).toEqual({ ok: true });
+    grant(l.sim, { wissen: 5000 });
+    l.seconds(2);
+    expect(l.sim.state.research.done).toContain('ha2');                 // the story node was not locked behind en1
+    expect(l.sim.state.research.queue).toEqual(['en1']);
+    expect(l.res('datenkerne')).toBe(0);
+  });
+});
+
 describe('Geistesblitz', () => {
   it('pays Funken and grants three minutes of Wissen, at least 10 x chapter', () => {
     const l = town(40, { chapter: 2 });

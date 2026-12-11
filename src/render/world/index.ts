@@ -62,7 +62,8 @@ export async function createRendererCore(
   let overlayAt = -1e9;
   const visible: number[] = [];
   let lod0: number[] = [];
-  let lodKey = '';
+  const lodKey = { n: -1, tx: 0, tz: 0, far: -1 };
+  const lodVisible = new Int16Array(64);                          // the visible set lod0 was computed for
   let lightVersion = -1;
   let waveOrigin: { x: number; y: number } | null = null;
   let cellsDirty = true;
@@ -73,7 +74,7 @@ export async function createRendererCore(
   let frameMs = 16.7;
   let busyMs = 4;
   let skipAcc = 0;
-  let stat = { calls: 0, triangles: 0 };
+  const stat = { calls: 0, triangles: 0 };
   let edictLooks: ReadonlySet<EdictLook> = new Set();
   let edictsDirty = true;
   let mood: Mood = { flood: false, storm: false, shortage: false, dunkelstunde: false, gedaempft: false };
@@ -84,13 +85,15 @@ export async function createRendererCore(
   let firstLook = true;
   let bench: { samples: number[]; until: number; done: (p: Preset) => void } | null = null;
   const fx: CineFx = neutralFx({ exposure: 1, spark: 0, sparkRadius: 1, stars: 0, gold: 0, dim: 0, wave: 0, waveK: 0 });
+  const camSnap: CameraState = { tx: 0, tz: 0, distance: 0, yaw: 0 };
+  const frameInfo: FrameInfo = { dtMs: 0, alpha: 0, timeSec: 0, dayPhase01: 0, night01: 0 };
   let cine: { shot: Shot; t: number; done: () => void; cam: CameraState; ignited: boolean; beacon: { x: number; z: number } } | null = null;
 
   const rc: RenderContext = {
     renderer, scene, camera, game, uniforms, test: opts.test,
     quality: effectiveQuality(ladder),
     groups,
-    cameraState: () => ({ ...controls.rig.cur }),
+    cameraState: () => Object.assign(camSnap, controls.rig.cur),   // a snapshot object reused every call: no per-frame allocation
     visibleChunks: () => visible,
     lod0Chunks: () => lod0,
     accentColor(district: DistrictId | null) {
@@ -364,7 +367,10 @@ export async function createRendererCore(
     const blink = lampWindow > 0 ? (((timeSec * 0.9) % 1) < 0.32 ? 1 : 0) * Math.min(1, lampWindow * 4) : 0;
     const ceiling = starsUnlocked || epilogue?.sky === 'stars' ? 0.3 : 1;
     sky.uniforms.uSkyFx.value.set((look.stars + fx.stars) * (mood.gedaempft ? 1.35 : 1), ceiling, 0.07 + 0.1 * look.night + 0.25 * fx.gold, blink * look.night);
-    return { dtMs: dtSec * 1000, alpha, timeSec, dayPhase01: (((tick % DAY_TICKS) + DAY_TICKS) % DAY_TICKS) / DAY_TICKS, night01: look.night };
+    const fi = frameInfo;                                            // reused: layers read it during update() only
+    fi.dtMs = dtSec * 1000; fi.alpha = alpha; fi.timeSec = timeSec;
+    fi.dayPhase01 = (((tick % DAY_TICKS) + DAY_TICKS) % DAY_TICKS) / DAY_TICKS; fi.night01 = look.night;
+    return fi;
   }
 
   // ---- quality
@@ -384,7 +390,7 @@ export async function createRendererCore(
     if (rc.quality.bloom && !post) { post = createPost(); post.compile(renderer); }
     if (!rc.quality.bloom && post) { post.dispose(); post = null; }
     applySize();
-    lodKey = '';
+    lodKey.n = -1;
     if (presetChanged) for (const l of all) l.setQuality(rc.quality);
   }
   function runBenchmark(): Promise<Preset> {
@@ -542,8 +548,16 @@ export async function createRendererCore(
     vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     selectVisibleFrustum(vp.elements, MAX_BUILDING_HEIGHT, visible);
     const cur = controls.rig.cur;
-    const key = `${visible.length}:${visible[0] ?? -1}:${visible[visible.length - 1] ?? -1}:${Math.floor(cur.tx / 4)}:${Math.floor(cur.tz / 4)}:${cur.distance > rc.quality.lod0Distance ? 1 : 0}`;
-    if (key !== lodKey) { lodKey = key; lod0 = selectLod0(visible, cur, rc.quality); }
+    // recompute only when the visible set (compared in full: a turn of the camera can swap chunks at equal count) or the target cell block changed
+    const k = lodKey;
+    const ktx = Math.floor(cur.tx / 4), ktz = Math.floor(cur.tz / 4), far = cur.distance > rc.quality.lod0Distance ? 1 : 0;
+    let same = k.n === visible.length && k.tx === ktx && k.tz === ktz && k.far === far;
+    for (let i = 0; same && i < visible.length; i++) same = lodVisible[i] === visible[i];
+    if (!same) {
+      k.n = visible.length; k.tx = ktx; k.tz = ktz; k.far = far;
+      for (let i = 0; i < visible.length; i++) lodVisible[i] = visible[i]!;
+      lod0 = selectLod0(visible, cur, rc.quality);
+    }
 
     for (const l of all) l.update(info);
 
@@ -559,7 +573,7 @@ export async function createRendererCore(
     renderer.info.reset();
     if (post) { post.setNight(info.night01); post.render(renderer, scene, camera); }
     else { renderer.setRenderTarget(null); renderer.render(scene, camera); }
-    stat = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles };
+    stat.calls = renderer.info.render.calls; stat.triangles = renderer.info.render.triangles;
     if (bench) benchSample(t0);
     busyMs += (performance.now() - t0 - busyMs) * 0.1;
   }

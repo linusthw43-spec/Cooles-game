@@ -84,6 +84,7 @@ export interface Runtime {
   collectedSlots: number;              // edict slots used by the last collectModifiers
   lumpAvg: number;                     // Wissen per minute from actions (display only)
   lastWissen: number;
+  blassLen: number;                    // state.light.blass.length at the last structural refresh (comfort -1 on Blassland)
 }
 
 const RUNTIMES = new WeakMap<SimContext, Runtime>();
@@ -102,7 +103,7 @@ export function runtime(ctx: SimContext): Runtime {
       coverage: { kantine: 0, klinik: 0, schule: 0 },
       auraF: { gruen: new Float32Array(CELLS), kultur: new Float32Array(CELLS), rauch: new Float32Array(CELLS) },
       auraMean: { gruen: 0, kultur: 0, rauch: 0 },
-      zParts: [], zTarget: 0, lkParts: [], modSig: '', collectedSlots: 0, lumpAvg: 0, lastWissen: -1,
+      zParts: [], zTarget: 0, lkParts: [], modSig: '', collectedSlots: 0, lumpAvg: 0, lastWissen: -1, blassLen: 0,
     };
     RUNTIMES.set(ctx, rt);
   }

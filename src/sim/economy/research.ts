@@ -148,6 +148,25 @@ function complete(ctx: SimContext, def: ResearchDef): void {
   ctx.emit({ type: 'research/completed', id: def.id });
 }
 
+/**
+ * The unpaid head cannot start (its Datenkerne are short or held for story research, e.g. after a chapter turned). If a protected story
+ * node further back could start right now, it moves to the head, so the reserve is never locked behind a voluntary node.
+ */
+function promoteStoryNode(ctx: SimContext): boolean {
+  const r = ctx.state.research;
+  for (let i = 1; i < r.queue.length; i++) {
+    const def = findNode(ctx, r.queue[i]!);
+    if (!def || !protectedNode(ctx, def) || isDone(ctx, def) || missingOf(ctx, def).length > 0) continue;
+    if (!ctx.res.has({ datenkerne: dkOf(ctx, def) })) continue;
+    r.queue.splice(i, 1);
+    r.queue.unshift(def.id);
+    r.progress = 0;
+    r.paid = null;
+    return true;
+  }
+  return false;
+}
+
 /** Each tick the queue head absorbs the Wissen that is there. Nothing is lost while the queue is empty. */
 export function tickResearch(ctx: SimContext): void {
   const r = ctx.state.research;
@@ -164,7 +183,11 @@ export function tickResearch(ctx: SimContext): void {
       if (missingOf(ctx, def).length > 0) return;   // a prerequisite was removed from the queue by an older save
       const dk = dkOf(ctx, def);
       if (dk > 0) {
-        if (!reserveCheck(ctx, def, true).ok || !ctx.res.pay({ datenkerne: dk })) return;   // waits for Datenkerne; story nodes stay safe
+        if (!reserveCheck(ctx, def, true).ok || !ctx.res.pay({ datenkerne: dk })) {
+          // waits for Datenkerne; story nodes stay safe. A story node queued behind it must not be stuck there: it goes first.
+          if (promoteStoryNode(ctx)) continue;
+          return;
+        }
       }
       r.paid = id;
       ctx.emit({ type: 'research/started', id });

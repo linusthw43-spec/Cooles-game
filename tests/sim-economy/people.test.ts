@@ -29,6 +29,17 @@ describe('housing and arrivals', () => {
     expect(l.sim.q.economy.housing().avgComfort).toBeCloseTo((6 + 8) / 14);
   });
 
+  it('regression: Blassland that appears later costs comfort without any building event', () => {
+    const l = lab();
+    const id = l.place('wohnmodul', G.x, G.y);
+    l.seconds(1);
+    const before = l.sim.q.economy.housing().avgComfort;
+    const b = l.ctx.building(id)!;
+    l.state.light.blass.push((b.y + 1) * 128 + b.x + 1);       // sim-light turned the cell pale; no building/* event follows
+    expect(l.sim.q.economy.housing().avgComfort).toBeCloseTo((6 + 8) / 14);
+    expect(l.sim.q.economy.housing().avgComfort).toBeLessThan(before);
+  });
+
   it('a residents effect arrives at once while housing is free; the rest waits and moves in later', () => {
     const l = lab();
     l.fx({ k: 'residents', n: 10 });

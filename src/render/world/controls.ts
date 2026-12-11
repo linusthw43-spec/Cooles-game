@@ -299,6 +299,19 @@ export function createControls(env: ControlsEnv): Controls {
     if (now - s.flushedAt >= SWEEP_FLUSH_MS) flushSweep();
   }
 
+  /** The wipe tool: a tap clears the cell under the finger just like a swipe over it (GAME_DESIGN 8: antippen oder wischen). */
+  function sweepTap(x: number, y: number): void {
+    const s = sweep;
+    const g = s ? groundAt(x, y) : null;
+    if (!s || !g) return;
+    const cx = Math.floor(g.x), cz = Math.floor(g.z);
+    if (cx < 0 || cz < 0 || cx >= MAP_W || cz >= MAP_H) return;
+    const c = cz * MAP_W + cx;
+    if (!s.seen.has(c)) s.pending.push(c);
+    flushSweep();
+    s.seen.clear();
+  }
+
   // ---- gestures -> camera
   function zoomAbout(factor: number, sx: number, sy: number): void {
     const before = groundAt(sx, sy);
@@ -372,6 +385,7 @@ export function createControls(env: ControlsEnv): Controls {
         case 'zoomDrag': if (!locked.value) zoomAbout(a.factor, a.x, a.y); break;
         case 'doubleTap': {
           if (locked.value) break;
+          if (sweep) { sweepTap(a.x, a.y); break; }                  // quick taps on neighbouring rubble clear, they do not zoom
           const g = groundAt(a.x, a.y);
           if (g) void flyToPoint(g.x, g.z, a.x, a.y, { distance: Math.max(MIN_DISTANCE, rig.cur.distance * 0.6) }, 240);
           break;
@@ -382,7 +396,8 @@ export function createControls(env: ControlsEnv): Controls {
           if (p) {
             const g = groundAt(a.x, a.y);
             if (g) { const size = sizeOf(p); placeAt(p, Math.round(g.x - size.w / 2), Math.round(g.z - size.h / 2), true); }
-          } else if (!sweep) {
+          } else if (sweep) sweepTap(a.x, a.y);
+          else {
             const h = pick(a.x, a.y);
             if (h) for (const fn of tapFns) fn(h, a.x, a.y);
           }
@@ -601,7 +616,7 @@ export function createControls(env: ControlsEnv): Controls {
         }
         if (attract && !env.test && !rec.active && !game.settings.reducedMotion) { rig.goal.yaw += dtSec * 0.018; rig.cur.yaw += dtSec * 0.018; }
         // ziehen: holding the handle at the edge of the screen pans the map along
-        if (dragKind === 'handle' && placing) {
+        if (dragKind === 'handle' && placing && rec.pointerCount === 1) {          // not while a second finger pinches
           const m = 44;
           const ex = finger.x < rect.left + m ? -1 : finger.x > rect.left + rect.width - m ? 1 : 0;
           const ey = finger.y - LIFT_PX < rect.top + m ? -1 : finger.y > rect.top + rect.height - m ? 1 : 0;

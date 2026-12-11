@@ -27,7 +27,10 @@
 .k-root.is-landscape.is-left:has(.k-layer--sheet > *) .k-layer--toast { padding-right: 12px; padding-left: calc(var(--sa-left) + 360px); }
 .k-layer--toast > * { pointer-events: none; }
 .k-root [hidden] { display: none !important; }
-.k-layer--toast > .is-action { pointer-events: auto; }
+.k-layer--toast > .is-action.is-live { pointer-events: auto; }
+/* over a full screen or a modal the toasts move to the foot of the screen and never catch a tap meant for the screen's own buttons */
+.k-root:has(.k-layer--modal > *) .k-layer--toast, .k-root:has(.k-layer--full > *) .k-layer--toast { justify-content: flex-end; padding: 0 12px calc(var(--sa-bottom) + 18px); }
+.k-root:has(.k-layer--modal > *) .k-layer--toast > *, .k-root:has(.k-layer--full > *) .k-layer--toast > * { pointer-events: none; opacity: 0.92; }
 .k-layer--coach > * { pointer-events: none; }
 
 /* ---- buttons */
