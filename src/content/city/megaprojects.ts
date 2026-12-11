@@ -42,7 +42,8 @@ const mp_sternwarte: MegaprojectDef = {
   id: 'mp_sternwarte', kind: 'chapter', district: 'athenaeum', chapter: 3, size: [5, 5], height: 10,
   requires: { k: 'district', id: 'athenaeum', state: 'open' },
   stages: [
-    { cost: { schrott: 300, bauteile: 100 }, effects: [{ k: 'igniteAltfeuer', id: 'athenaeum' }] },
+    // the Athenäum's own fire: from here on a district that is half lit chooses its Prägung (GAME_DESIGN 10.6, ARCHITECTURE 5.2a)
+    { cost: { schrott: 300, bauteile: 100 }, effects: [{ k: 'igniteAltfeuer', id: 'athenaeum' }, { k: 'unlockFeature', id: 'praegung' }] },
     { cost: { schrott: 600, bauteile: 200, lichtglas: 120 }, effects: [] },
     {
       // Tat: die Kurbel ist gangbar

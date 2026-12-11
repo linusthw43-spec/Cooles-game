@@ -147,6 +147,7 @@ put('tut.', {
   name: 'Die Leute fragen, wie dieser Ort heißt. Gib der Siedlung ihren Namen.',
   nacht: 'Es wird dunkel. Halte das Licht bis zum Morgen. Die Ziele oben links zeigen, was noch fehlt.',
   ruine: 'Eine Ruine steht im Licht. Bergen bringt Material, Bewahren behält den Ort. Entscheide dich.',
+  dach: 'Die Lichtsucher kommen, solange ein Dach frei ist. Baue ein weiteres Notquartier. Mit zwölf Bewohnern beginnt das erste Kapitel.',
   posten: 'Baue einen Kundschafterposten. Von dort brechen Trupps ins Dunkel auf.',
 });
 

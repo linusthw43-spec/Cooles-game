@@ -186,7 +186,7 @@ describe('content-city: references', () => {
 
   it('the unlock split of table 5.2a holds: city never unlocks what the story owns', () => {
     const storyBuildings: BuildingId[] = ['hausboot', 'labor', 'zehrlampe', 'schwellenhaus', 'garten_der_namen', 'fundsockel'];
-    const cityFeatures = ['nightModes', 'pressureOverlay', 'sealing', 'gradients', 'rings', 'stars'];
+    const cityFeatures = ['nightModes', 'pressureOverlay', 'sealing', 'gradients', 'rings', 'stars', 'praegung'];   // praegung and stars: K3 megaproject (5.2a)
     const unlockedFeatures: string[] = [];
     for (const { where, v } of effects) {
       if (v.k === 'unlockBuilding') expect(storyBuildings.includes(v.id), where + ' ' + v.id).toBe(false);

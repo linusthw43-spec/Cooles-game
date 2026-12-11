@@ -34,11 +34,14 @@ export function createSyncStore(): SyncStore {
   };
 }
 
+/** Safe-area inset of one side: env(safe-area-inset-*) or, inside the Android app with SystemBars insetsHandling 'css'
+ *  on an older WebView, the --safe-area-inset-* variable Capacitor injects (whichever is larger). */
 function cssInset(side: 'top' | 'right' | 'bottom' | 'left'): number {
   const probe = document.createElement('div');
-  probe.style.cssText = `position:fixed;visibility:hidden;pointer-events:none;padding-${side}:env(safe-area-inset-${side},0px)`;
+  probe.style.cssText = `position:fixed;visibility:hidden;pointer-events:none;padding-${side}:env(safe-area-inset-${side},0px);margin-${side}:var(--safe-area-inset-${side},0px)`;
   document.body.appendChild(probe);
-  const v = parseFloat(getComputedStyle(probe).getPropertyValue(`padding-${side}`)) || 0;
+  const cs = getComputedStyle(probe);
+  const v = Math.max(parseFloat(cs.getPropertyValue(`padding-${side}`)) || 0, parseFloat(cs.getPropertyValue(`margin-${side}`)) || 0);
   probe.remove();
   return v;
 }

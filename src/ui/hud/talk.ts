@@ -208,8 +208,16 @@ export function stepCell(hud: Hud, kind: NonNullable<TutorialStepDef['cell']>): 
     return best(cells, (c) => c);
   }
   if (kind === 'nearestRuin') {
-    const ruins = v.derived.world.ruins.filter((r) => !r.landmark && v.state.ruins[r.id]?.s !== 'gone' && explored({ x: r.rect.x + (r.rect.w >> 1), y: r.rect.y + (r.rect.h >> 1) }));
-    return best(ruins, (r) => ({ x: r.rect.x + (r.rect.w >> 1), y: r.rect.y + (r.rect.h >> 1) }));
+    // a ruin counts as found when any of its cells was revealed (the city's rectLight); point at a revealed cell of it
+    const seen: Cell[] = [];
+    for (const r of v.derived.world.ruins) {
+      if (r.landmark || v.state.ruins[r.id]?.s === 'gone') continue;
+      const centre = { x: r.rect.x + (r.rect.w >> 1), y: r.rect.y + (r.rect.h >> 1) };
+      let cell: Cell | null = explored(centre) ? centre : null;
+      for (let y = r.rect.y; y < r.rect.y + r.rect.h && !cell; y++) for (let x = r.rect.x; x < r.rect.x + r.rect.w && !cell; x++) if (explored({ x, y })) cell = { x, y };
+      if (cell) seen.push(cell);
+    }
+    return best(seen, (c) => c);
   }
   if (kind === 'startEcho') {
     const p = v.state.pickups.list.filter((x) => x.kind === 'echo');

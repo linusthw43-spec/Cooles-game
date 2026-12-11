@@ -12,6 +12,7 @@ import { registerHud } from '../ui/hud';
 import { registerScreens } from '../ui/screens';
 import { createGameHost } from './GameHost';
 import { applyFixture, isFixture } from './fixtures';
+import { registerServiceWorker } from './pwa';
 
 export interface TestHook {
   ready: Promise<void>;
@@ -52,6 +53,7 @@ export async function boot(el: BootElements): Promise<void> {
   }
 
   const platform = await createPlatform();
+  registerServiceWorker(platform, test);
   const seed = num('seed');
   const game = await createGameHost(platform, content, { test, ...(seed !== undefined ? { seed } : {}), ...(params.get('fixture') ? { fixture: params.get('fixture')! } : {}) });
   const quality = params.get('quality');

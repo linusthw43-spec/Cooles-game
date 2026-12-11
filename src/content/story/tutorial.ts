@@ -26,5 +26,7 @@ export const tutorial: TutorialStepDef[] = [
   { id: 'name', prompt: 'name', completeWhen: { k: 'flag', id: 'ui_city_named' } },
   { id: 'nacht', anchor: 'hud.goals', completeWhen: stat('days', 1) },
   { id: 'ruine', cell: 'nearestRuin', completeWhen: { k: 'any', of: [stat('ruinsSalvaged', 1), stat('ruinsPreserved', 1)] } },
+  // the Kundschafterposten unlocks with chapter 1 (8.6): first the last prologue gate, twelve residents under a roof
+  { id: 'dach', anchor: 'hud.goals', completeWhen: { k: 'chapter', min: 1 } },
   { id: 'posten', anchor: 'build.card.kundschafterposten', completeWhen: built('kundschafterposten') },
 ];

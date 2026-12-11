@@ -169,8 +169,14 @@ export async function createGameHost(platform: Platform, content: ContentDB, opt
   function legacyCarry(perks: string[], eide: string[]): LegacyCarry {
     const s = sim.state;
     const ending = s.story.ending;
+    // q.narrative.legacy().points = the carried balance plus what this run earned; the perks bought now are paid from it (12.4)
+    const known = new Set(content.legacyPerks.map((p) => p.id));
+    const bought = [...new Set(perks)].filter((id) => known.has(id));
+    const sworn = [...new Set(eide)].filter((id) => content.eide.some((e) => e.id === id));
+    const spent = bought.reduce((sum, id) => sum + (content.legacyPerks.find((p) => p.id === id)?.cost ?? 0), 0);
+    const points = Math.max(0, Math.floor(sim.q.narrative.legacy().points) - spent);
     return {
-      run: s.legacy.run + 1, perks: [...perks], eide: [...eide], points: s.legacy.points,
+      run: s.legacy.run + 1, perks: bought, eide: sworn, points,
       endingsSeen: ending && !s.legacy.endingsSeen.includes(ending) ? [...s.legacy.endingsSeen, ending] : [...s.legacy.endingsSeen],
       codex: JSON.parse(JSON.stringify(s.codex)) as LegacyCarry['codex'],
       echos: JSON.parse(JSON.stringify(s.story.echos)) as LegacyCarry['echos'],
@@ -215,6 +221,8 @@ export async function createGameHost(platform: Platform, content: ContentDB, opt
     },
     newGame(o) { start(o.title, o.difficulty, o.seed); },
     startLegacy(perks, eide) {
+      if (mode !== 'game') return;                                    // a legacy run continues a city, never the attract sim
+      host.saveNow();                                                 // the finished city stays in main.bak behind the new run
       const carry = legacyCarry(perks, eide);
       const text = JSON.stringify(carry);
       platform.storage.set(SAVE_KEYS.legacy, text);

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!-- Base application theme. -->
+    <style name="AppTheme" parent="Theme.AppCompat.DayNight.DarkActionBar">
+        <item name="colorPrimary">@color/afterlight_ink</item>
+        <item name="colorPrimaryDark">@color/afterlight_ink</item>
+        <item name="colorAccent">@color/afterlight_amber</item>
+        <item name="android:windowBackground">@color/afterlight_ink</item>
+    </style>
+
+    <style name="AppTheme.NoActionBar" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="windowActionBar">false</item>
+        <item name="windowNoTitle">true</item>
+        <item name="android:background">@null</item>
+        <item name="android:windowBackground">@color/afterlight_ink</item>
+    </style>
+
+    <!-- No splash image: the launch screen is the app's ink colour, the web boot screen takes over (ARCHITECTURE 20). -->
+    <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/afterlight_ink</item>
+        <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
+        <item name="android:background">@color/afterlight_ink</item>
+    </style>
+</resources>
