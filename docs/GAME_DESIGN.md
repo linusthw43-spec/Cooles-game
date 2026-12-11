@@ -287,7 +287,7 @@ Kürzel in allen Tabellen: **Sc** Schrott · **Wa** Wasser · **Na** Nahrung · 
 - **Tauschposten** (ab Kapitel 2): jedes Gut gegen jedes im Wert 2:1, höchstens 10 % des Lagerwerts pro Spieltag; dazu täglich 3 Angebote zu 1,2:1. Mehrere Kursverbesserungen addieren sich nicht: **Es gilt der beste einzelne Kurs**, und er liegt nie unter 1,25:1 (Angebote nie unter 1,1:1). Tauschen im Kreis bringt daher immer Verlust.
 - **Schrott-Äquivalent (SE)**, nur fürs Balancing und den Tauschkurs, nie angezeigt: Sc 1 · Wa 0,5 · Na 2 · Bt 6 · Lg 10 · Le 24 · Ph 55 · Kz 360 · Wi 4.
 - **Engpass-Hilfe:** Ein Tipp auf ein fehlendes Gut zeigt Quellen, Nettorate und Wartezeit; »Merken« heftet es an und meldet, sobald es reicht.
-- **Startvorrat:** 150 Sc, 40 Wa, 40 Na.
+- **Startvorrat:** 120 Sc, 40 Wa, 40 Na (unter dem Grundlager von 150 Sc, damit die ersten Trümmer sichtbar ins Lager gehen).
 - **Notgroschen:** Fällt Schrott unter 15 und es gibt keine Schrottquelle, liefert der Unterschlupf 2 Sc/min. Man kann sich nicht festfahren.
 
 ---

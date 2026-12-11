@@ -152,15 +152,24 @@ describe('createUiRoot', () => {
     expect(toasts.childElementCount).toBe(0);
   });
 
-  it('a toast with a focus target is tappable and opens the screen', () => {
-    const hs = harness();
-    hs.ui.register(screen('energy', 'sheet'));
-    hs.ui.toast('Strom knapp', { kind: 'warn', focus: { k: 'screen', id: 'energy' } });
-    const node = layer(hs, 'toast').firstElementChild!;
-    expect(node.classList.contains('is-action')).toBe(true);
-    node.click();
-    expect(hs.ui.isOpen('energy')).toBe(true);
-    expect(layer(hs, 'toast').childElementCount).toBe(0);
+  it('a toast with a focus target is tappable and opens the screen (after it armed: the raising tap never opens it)', () => {
+    vi.useFakeTimers();
+    try {
+      const hs = harness();
+      hs.ui.register(screen('energy', 'sheet'));
+      hs.ui.toast('Strom knapp', { kind: 'warn', focus: { k: 'screen', id: 'energy' } });
+      const node = layer(hs, 'toast').firstElementChild!;
+      expect(node.classList.contains('is-action')).toBe(true);
+      node.click();                                     // the click of the tap that raised the toast
+      expect(hs.ui.isOpen('energy')).toBe(false);
+      vi.advanceTimersByTime(500);
+      expect(node.classList.contains('is-live')).toBe(true);
+      node.click();
+      expect(hs.ui.isOpen('energy')).toBe(true);
+      expect(layer(hs, 'toast').childElementCount).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('setHudVisible hides the HUD and the world labels', () => {

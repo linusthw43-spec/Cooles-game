@@ -7,6 +7,7 @@ const N = MAP_W * MAP_H;
 const STATION_DISTRICTS: readonly DistrictId[] = ['laternenviertel', 'glashafen', 'athenaeum', 'sohle'];
 const START_RADIUS = 6;
 const START_RUBBLE_MIN = 6;
+const MAST_REACH = 2.5;   // cells from a Lichtmast that its first light surely reveals (radius 3)
 const QUELLE_FREE_RADIUS = 12;
 
 interface Gen {
@@ -408,11 +409,23 @@ function placeStart(l: Local): void {
   } else if (loose.length > 0) {
     addDeposit(l, 'schrotthalde', rng.pick(loose), null, 1);
   }
-  // the 2x2 echo ruin between radius 7 and 9
+  // the 2x2 echo ruin between radius 7 and 9; its echo cell (the top-left cell) must be in reach of ONE Lichtmast set
+  // in the first light (tutorial step `mast`), so a lot cell within MAST_REACH of it lies inside the first light
   const arch = g.content.ruinArchetypes.find((a) => a.sizes.some((s) => s[0] === 2 && s[1] === 2)) ?? g.content.ruinArchetypes[0];
   let startRuin: CellRect | null = null;
+  const mastCell = (r: CellRect): number => {
+    let best = -1;
+    let bd = Infinity;
+    eachCell(grow({ x: r.x, y: r.y, w: 1, h: 1 }, 3), (x, y, i) => {
+      const d = Math.hypot(x - r.x, y - r.y);
+      if (d > MAST_REACH || inside(r, x, y) || !inDisc(g, x, y, START_RADIUS - 1) || !freeLotCell(l, i) || d >= bd) return;
+      best = i;
+      bd = d;
+    });
+    return best;
+  };
   if (arch) {
-    for (const outer of [9, 11, 14]) {
+    for (const [outer, reach] of [[9, true], [11, true], [14, true], [14, false]] as const) {
       const cands: CellRect[] = [];
       for (let y = by - outer - 1; y <= by + outer; y++) {
         for (let x = bx - outer - 1; x <= bx + outer; x++) {
@@ -423,11 +436,13 @@ function placeStart(l: Local): void {
             const d = beaconDist(g, cx, cy);
             if (d <= START_RADIUS + 0.5 || d > outer + 0.5) ok = false;
           });
-          if (ok) cands.push(rect);
+          if (ok && (!reach || mastCell(rect) >= 0)) cands.push(rect);
         }
       }
       if (cands.length > 0) {
         startRuin = rng.pick(cands);
+        const m = mastCell(startRuin);
+        if (m >= 0) g.noRubble[m] = 1;
         break;
       }
     }

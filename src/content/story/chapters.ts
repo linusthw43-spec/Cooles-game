@@ -17,7 +17,7 @@ export const chapters: ChapterDef[] = [
       { id: 'nacht', req: { k: 'stat', id: 'days', min: 1 }, focus: { k: 'screen', id: 'energy' } },
     ],
     onStart: [
-      { k: 'res', bundle: { schrott: 150, wasser: 40, nahrung: 40 } },
+      { k: 'res', bundle: { schrott: 120, wasser: 40, nahrung: 40 } },   // below the Grundlager (150): the first rubble visibly fills the store
       { k: 'residents', n: 6 },
       { k: 'specialist', id: 'ilka' },
       { k: 'splitter', bindung: 0 },                 // Docht: the first of seven

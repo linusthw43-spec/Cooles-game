@@ -14,7 +14,8 @@ export const tutorial: TutorialStepDef[] = [
   { id: 'echo', cell: 'startEcho', completeWhen: { k: 'echos', min: 1 }, effects: [{ k: 'unlockFeature', id: 'expeditions' }] },
   { id: 'halde', anchor: 'build.card.bergungshof', cell: 'schrotthalde', completeWhen: built('bergungshof') },
   { id: 'aufbruch', anchor: 'nav.expeditions', completeWhen: stat('expeditionsLaunched', 1), effects: [{ k: 'pool', id: 'pool_k0_lichtsucher' }] },
-  { id: 'quartier', anchor: 'build.card.notquartier', completeWhen: built('notquartier') },
+  // GAME_DESIGN 10.1: four Lichtsucher move into the first Notquartier at once, two more stand at the edge after the first night
+  { id: 'quartier', anchor: 'build.card.notquartier', completeWhen: built('notquartier'), effects: [{ k: 'residents', n: 4 }] },
   { id: 'bericht', anchor: 'nav.expeditions', completeWhen: { k: 'node', id: 'n1_apotheke' } },
   { id: 'wasser', anchor: 'build.card.kondensator', completeWhen: built('kondensator') },
   { id: 'nahrung', anchor: 'build.card.hydrokultur', completeWhen: built('hydrokultur') },
@@ -24,7 +25,7 @@ export const tutorial: TutorialStepDef[] = [
     effects: [{ k: 'unlockFeature', id: 'forecast' }, { k: 'clock', hold: false, jumpTo: 'daemmerung' }],
   },
   { id: 'name', prompt: 'name', completeWhen: { k: 'flag', id: 'ui_city_named' } },
-  { id: 'nacht', anchor: 'hud.goals', completeWhen: stat('days', 1) },
+  { id: 'nacht', anchor: 'hud.goals', completeWhen: stat('days', 1), effects: [{ k: 'residents', n: 2 }] },
   { id: 'ruine', cell: 'nearestRuin', completeWhen: { k: 'any', of: [stat('ruinsSalvaged', 1), stat('ruinsPreserved', 1)] } },
   // the Kundschafterposten unlocks with chapter 1 (8.6): first the last prologue gate, twelve residents under a roof
   { id: 'dach', anchor: 'hud.goals', completeWhen: { k: 'chapter', min: 1 } },
