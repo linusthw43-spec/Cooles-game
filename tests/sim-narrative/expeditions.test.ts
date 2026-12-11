@@ -755,6 +755,20 @@ describe('offline (17.2)', () => {
     expect(l.sim.state.expeditions.active).toEqual([]);
   });
 
+  it('a team that was already home before the jump is never counted as unpacked by its Vorgabe', () => {
+    const l = lab();
+    playOut(l, launch(l, 'n1_apotheke'));
+    l.ok({ type: 'debug/completeTimers' });
+    const id = launch(l, 'n1_zettelwand', { policy: 'ausgewogen' });
+    home(l, id);
+    l.ok({ type: 'expedition/choose', id, option: 'a' });                       // the personal event: now nothing is open, the claim is the player's
+    expect(exp(l, id)).toMatchObject({ phase: 'returned', policy: 'ausgewogen' });
+    const summary = l.sim.applyOffline(8 * 3_600_000);
+    expect(summary).toMatchObject({ simulated: false, reportsWaiting: 1, expeditionsClaimed: 0 });
+    expect(exp(l, id)!.phase).toBe('returned');
+    l.ok({ type: 'expedition/claim', id });
+  });
+
   it('a short absence is ordinary play', () => {
     const l = lab();
     const id = launch(l, 'n1_apotheke');

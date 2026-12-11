@@ -1,6 +1,6 @@
 // sim-narrative: expeditions, specialists, story (ARCHITECTURE 12.4). The one export is the system object; everything else is private to this directory.
 import type { Modifier, NarrativeQueries, SimContext, SimSystem } from '../../core';
-import { claimsItself, expeditionCommands, onReturned, stepExpeditions, undecidedCount } from './expeditions';
+import { claimsItself, expeditionCommands, onReturned, stepExpeditions } from './expeditions';
 import { makeQueries } from './queries';
 import { rt } from './rt';
 import { assignCommand, collectSpecialistMods, onBuildingRemoved, tickSpecialists } from './specialists';
@@ -50,13 +50,17 @@ export const narrativeSystem: SimSystem<NarrativeQueries> = {
     collectStoryMods(ctx, out);
   },
   /** Nothing to shift (17.2): every due expedition runs arrival and return here, in order; the summary counts what waits and what a Vorgabe unpacks.
-   *  CONTRACT-GAP: 17.2 counts only reports with undecided events; a team that is home under »selbst« with nothing open waits for its claim just the same and is counted too. */
+   *  CONTRACT-GAP: 17.2 counts only reports with undecided events; a team that is home under »selbst« with nothing open waits for its claim just the same and is counted too; only a return inside the jump counts as unpacked. */
   offline(ctx, _info, summary) {
+    const active = ctx.state.expeditions.active;
+    const homeBefore = new Set<number>();
+    for (const exp of active) if (exp.phase === 'returned') homeBefore.add(exp.id);
     stepExpeditions(ctx);
-    for (const exp of ctx.state.expeditions.active) {
+    for (const exp of active) {
       if (exp.phase !== 'returned') continue;
-      if (claimsItself(exp)) summary.expeditionsClaimed += 1;
-      else if (undecidedCount(exp) > 0 || exp.policy === 'selbst') summary.reportsWaiting += 1;
+      // only a return inside this jump unpacks by itself; a team that was already home (e.g. after a personal event) waits for its claim
+      if (!homeBefore.has(exp.id) && claimsItself(exp)) summary.expeditionsClaimed += 1;
+      else summary.reportsWaiting += 1;
     }
   },
 };
