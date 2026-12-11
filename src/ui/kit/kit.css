@@ -18,9 +18,9 @@
 .k-layer--modal:not(:empty) { background: rgba(5, 7, 13, 0.74); pointer-events: auto; display: flex; align-items: center; justify-content: center;
   padding: calc(var(--sa-top) + 12px) calc(var(--sa-right) + 12px) calc(var(--sa-bottom) + 12px) calc(var(--sa-left) + 12px); animation: k-fade var(--t-panel) ease-out; }
 .k-layer--modal > * { flex: none; }
-/* toasts appear just below the middle of the map, clear of the top rows, the coach card, the voice bubble and the navigation;
+/* toasts appear at the top of the map, under the top rows, away from where the player taps the world;
    over an open portrait sheet they move up under the top rows, beside an open landscape sheet they keep to the free area */
-.k-layer--toast { display: flex; flex-direction: column; justify-content: flex-start; align-items: center; gap: 6px; padding: calc(var(--sa-top) + 46vh) 12px 0; }
+.k-layer--toast { display: flex; flex-direction: column; justify-content: flex-start; align-items: center; gap: 6px; padding: calc(var(--sa-top) + 124px) 12px 0; }
 .k-root:not(.is-landscape):has(.k-layer--sheet > *) .k-layer--toast { padding-top: calc(var(--sa-top) + 124px); }
 .k-root.is-landscape .k-layer--toast { padding-left: calc(var(--sa-left) + 96px); }
 .k-root.is-landscape:has(.k-layer--sheet > *) .k-layer--toast { padding-right: calc(var(--sa-right) + 360px); }

@@ -58,7 +58,12 @@ export function mountVoice(hud: Hud, scope: Scope, slot: HTMLElement): void {
     const body = h('div.hud-bubble__body', null, h('div.hud-bubble__who', null, speakerName(hud, v.speaker), more), text);
     current.el.replaceChildren(Portrait(v.speaker, 40), body, h('span.hud-bubble__next', null, Icon(i + 1 < v.lines.length ? 'chevron' : 'check', 18)));
     clearTimeout(current.timer);
-    if (v.auto) current.timer = window.setTimeout(finish, GERUECHT_SHOW_MS);
+    // a non-modal line never blocks the map: it turns its own page after a reading time (or on a tap) and leaves after the last one
+    const readMs = v.auto ? GERUECHT_SHOW_MS : 3500 + (v.lines[i] ?? '').length * 55;
+    current.timer = window.setTimeout(() => {
+      if (!current || current.v !== v) return;
+      if (current.i + 1 < v.lines.length) { current.i += 1; show(); } else finish();
+    }, readMs);
   };
   const next = (): void => {
     if (current || queue.length === 0 || game.mode !== 'game') return;
