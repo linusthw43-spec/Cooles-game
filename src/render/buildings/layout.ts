@@ -19,8 +19,21 @@ import type { Blueprint, CompileDims } from './procgen/compile';
 
 /** Which batch an object goes into: 0 buildings (chunk mesh A) · 1 ruins, landmarks, props (chunk mesh B) · 2 megastructures (quadrant mesh). */
 export type Layer = 0 | 1 | 2;
-/** Bits of the per-object state. keepOne: one window stays lit whatever the hour (homes; ruins that still hold an echo). */
-export const OBJ_FLAG = { selected: 1, cyan: 4, buildLine: 8, production: 16, keepOne: 64 } as const;
+/**
+ * Bits of the per-object state. keepOne: one window per house stays lit all night (homes, from the chapter-6 finale on:
+ * the Halle der Bleibenden at its last stage). echo: a ruin that still holds an uncollected echo shows one blinking cyan window.
+ */
+export const OBJ_FLAG = { selected: 1, cyan: 4, buildLine: 8, production: 16, echo: 32, keepOne: 64 } as const;
+
+/** Steles in the Garten der Namen: one per collected echo (story and Alltag) plus one per fulfilled Fensterbitte (14.4). */
+export function gardenSteles(view: Pick<SimView, 'state'>): number {
+  return view.state.story.echos.length + (view.state.stats['pickups.bitte'] ?? 0);
+}
+/** From the chapter-6 finale on (the Halle der Bleibenden at its last stage) one window per house stays lit all night. */
+export function keepOneWindow(view: Pick<SimView, 'state' | 'content'>): boolean {
+  const def = view.content.megaprojects.mp_halle;
+  return !!def && (view.state.megaprojects.progress.mp_halle?.stage ?? 0) >= def.stages.length;
+}
 
 export interface SceneObject {
   key: string;
@@ -72,6 +85,7 @@ export function collect(view: SimView, env: LayoutEnv): SceneObject[] {
   };
   const fill = state.pop.residents / Math.max(1, derived.econ.housing.capacity);
   const housingLit = Math.max(0.15, Math.min(1, fill));
+  const keepOne = keepOneWindow(view) ? OBJ_FLAG.keepOne : 0, steles = gardenSteles(view);
 
   // ---- buildings
   const tenantOf = new Map<number, number>();
@@ -100,8 +114,8 @@ export function collect(view: SimView, env: LayoutEnv): SceneObject[] {
     const info = derived.econ.building.get(b.id);
     const building = b.state === 'constructing';
     const power = building ? 0 : b.state === 'paused' ? 0.12 : Math.max(0.25, info?.eff ?? 1);
-    const flags = (def.category === 'produktion' ? OBJ_FLAG.production : 0) | (def.category === 'wissen' ? OBJ_FLAG.cyan : 0) | (building ? OBJ_FLAG.buildLine : 0) | (def.category === 'wohnen' ? OBJ_FLAG.keepOne : 0);
-    const dims: CompileDims = { w: def.size[0], d: def.size[1], h, count: b.accent ?? b.variant, ...(b.shell !== undefined ? { heroOnly: true } : {}) };
+    const flags = (def.category === 'produktion' ? OBJ_FLAG.production : 0) | (def.category === 'wissen' ? OBJ_FLAG.cyan : 0) | (building ? OBJ_FLAG.buildLine : 0) | (def.category === 'wohnen' ? keepOne : 0);
+    const dims: CompileDims = { w: def.size[0], d: def.size[1], h, count: b.type === 'garten_der_namen' ? steles : b.accent ?? b.variant, ...(b.shell !== undefined ? { heroOnly: true } : {}) };
     push({
       key: `b${b.id}`, bp, level, seed: b.variant & 3, style, dims, cx, cz, y: 0, rot: b.rot, layer: 0, far: true, accent, flags,
       lit: def.category === 'wohnen' ? housingLit : Math.max(0.2, Math.min(1, info?.eff ?? 0.7)), power, topH: h, rect, pick,
@@ -136,7 +150,7 @@ export function collect(view: SimView, env: LayoutEnv): SceneObject[] {
     const h = q2(r.height);
     push({
       key: `r${r.id}`, bp, level, seed: r.variant & 3, style: 0, dims: { w: r.rect.w, d: r.rect.h, h, tint: content.districts[r.district]?.palette.ruin ?? 0 }, cx, cz, y: 0, rot: 0, layer: 1, far: true,
-      accent: env.accentColor(r.district), flags: (st?.s === 'salvaging' ? OBJ_FLAG.buildLine : 0) | (hint(r.rect) ? OBJ_FLAG.keepOne : 0), lit: level === RUIN_STATE.ruin ? 0 : 0.5, power: 1, topH: h, rect: r.rect, pick: { k: 'ruin', ruin: r.id },
+      accent: env.accentColor(r.district), flags: (st?.s === 'salvaging' ? OBJ_FLAG.buildLine : 0) | (hint(r.rect) ? OBJ_FLAG.echo : 0), lit: level === RUIN_STATE.ruin ? 0 : 0.5, power: 1, topH: h, rect: r.rect, pick: { k: 'ruin', ruin: r.id },
       ...(st?.s === 'salvaging' ? { timer: { kind: 'sink' as const, of: 'ruin' as const, id: r.id } } : {}),
     });
     if (st?.s === 'salvaging' || st?.s === 'preserving') prop(`r${r.id}s`, 'scaffold', cx, cz, { dims: { w: r.rect.w, d: r.rect.h, h: q2(h * 0.8 + 0.4) } });

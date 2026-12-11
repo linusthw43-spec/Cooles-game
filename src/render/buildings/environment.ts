@@ -1,7 +1,7 @@
 // Static surroundings, pure (ARCHITECTURE 14.4): the border meshes of raised and sunken districts, the backdrop skyline
 // of the dead city and the greenery that returns where the light stays. Everything is emitted as templates in world
 // coordinates (the batcher places them at the origin).
-import { MAP_H, MAP_W } from '../../core/constants';
+import { DAY_TICKS, MAP_H, MAP_W } from '../../core/constants';
 import { Terrain } from '../../core/derived';
 import { idx } from '../../core/grid';
 import { DISTRICTS } from '../../core/ids';
@@ -74,17 +74,35 @@ export function buildBackdrop(seed: number): Placed[] {
   return out;
 }
 
-/** Per-cell growth 0..1 of the returning green; render-side and cosmetic (GAME_DESIGN 14.4: the city greens where the light stays). */
+/** Game ticks for a lit lot to green over completely (14.4: "in stages over about five game-days"). */
+export const GROWTH_TICKS = 5 * DAY_TICKS;
+/** Game ticks for an unlit lot to lose its green again. */
+export const WITHER_TICKS = DAY_TICKS;
+
+/**
+ * Per-cell growth 0..1 of the returning green; render-side and cosmetic, not saved. It advances with game time (so it
+ * stands still while the game is paused and follows the game speed) and only while a cell is lit.
+ */
 export class Growth {
   readonly g = new Float32Array(MAP_W * MAP_H);
-  /** Cells that are lit start at 60 % after a load. */
-  seed(view: SimView): void { const lv = view.derived.light.level; for (let i = 0; i < this.g.length; i++) this.g[i] = lv[i]! >= 2 ? 0.6 : 0; }
-  /** Advances by dt seconds. Returns true when a cell crossed a visible step. */
-  step(view: SimView, dt: number): boolean {
-    const lv = view.derived.light.level, g = this.g;
+  private tick = -1;
+  /** After a load or a new game every lit, explored cell starts at 60 %. */
+  seed(view: SimView): void {
+    const lv = view.derived.light.level, ex = view.derived.light.explored;
+    for (let i = 0; i < this.g.length; i++) this.g[i] = lv[i]! >= 2 && ex[i]! > 0 ? 0.6 : 0;
+    this.tick = view.state.time.tick;
+  }
+  /** Advances to the view's current tick. Returns true when a cell crossed a visible step (a quarter). */
+  step(view: SimView): boolean {
+    const now = view.state.time.tick;
+    if (this.tick < 0 || now < this.tick) { this.tick = now; return false; }
+    const dt = now - this.tick;
+    if (dt === 0) return false;
+    this.tick = now;
+    const lv = view.derived.light.level, g = this.g, up = dt / GROWTH_TICKS, down = dt / WITHER_TICKS;
     let changed = false;
     for (let i = 0; i < g.length; i++) {
-      const v = g[i]!, t = lv[i]! >= 2 ? Math.min(1, v + dt / 90) : Math.max(0, v - dt / 30);
+      const v = g[i]!, t = lv[i]! >= 2 ? Math.min(1, v + up) : Math.max(0, v - down);
       if (t !== v) { if (Math.floor(t * 4) !== Math.floor(v * 4)) changed = true; g[i] = t; }
     }
     return changed;
@@ -104,10 +122,10 @@ export function buildGreenery(view: SimView, growth: Growth, blass: (i: number) 
     if (g < 0.25 || blass(i)) continue;
     let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263)) | 0;
     h = Math.imul(h ^ (h >>> 13), 1274126177); h = (h ^ (h >>> 16)) >>> 0;
-    const pick = (h & 1023) / 1023;
-    if (pick > 0.16) continue;
+    const pick = (h & 1023) / 1023, gruen = Math.max(0, Math.min(4, view.derived.aura.gruen[i]!));
+    if (pick > 0.16 * (1 + 0.5 * gruen)) continue;           // the »grün« aura of parks and gardens thickens the green
     const ox = x + 0.25 + ((h >>> 10) & 31) / 62, oz = y + 0.25 + ((h >>> 15) & 31) / 62, size = Math.floor(g * 4) / 4;
-    const kind = pick < 0.025 ? 2 : pick < 0.08 ? 1 : 0;
+    const kind = pick < 0.025 * (1 + gruen) ? 2 : pick < 0.08 * (1 + 0.5 * gruen) ? 1 : 0;
     if (low.length + trees.length >= cap) return [low, trees];
     (kind === 2 ? trees : low).push({ tpl: template(PROP_BLUEPRINTS.plant, kind, 0, 0, 0, { w: 1, d: 1, h: size, count: (h >>> 20) & 3 }), x: ox, z: oz, rot: (h >>> 22) & 3 });
   }

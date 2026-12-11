@@ -172,6 +172,6 @@ describe('environment', () => {
     expect(capped[0].length + capped[1].length).toBeLessThanOrEqual(3);
     const dark = new Growth();
     expect(buildGreenery(sim, dark, () => false, 5000).flat().length).toBe(0);
-    expect(typeof dark.step(sim, 1)).toBe('boolean');
+    expect(typeof dark.step(sim)).toBe('boolean');
   });
 });

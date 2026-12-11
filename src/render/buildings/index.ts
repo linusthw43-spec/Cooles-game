@@ -30,6 +30,13 @@ import { BUILDING_FRAG, BUILDING_VERT, GLOW_FRAG, GLOW_VERT, HOLO_FRAG, HOLO_VER
 const NC = MAP_W / CHUNK;                 // chunks per side
 const NS = NC / 2;                        // super-chunks per side
 const MAX_GLOW = 1600;
+/** Residents and building efficiency change without an event: the lit-window share and power are re-read this often. */
+const REFRESH_SEC = 4;
+/** The four chunks of each super-chunk, in range order. */
+const SUPER_CHUNKS: readonly (readonly number[])[] = Array.from({ length: NS * NS }, (_, s) => {
+  const sx = (s % NS) * 2, sy = Math.floor(s / NS) * 2;
+  return [sy * NC + sx, sy * NC + sx + 1, (sy + 1) * NC + sx, (sy + 1) * NC + sx + 1];
+});
 
 type Uniforms = Record<string, THREE.IUniform>;
 
@@ -163,7 +170,8 @@ export function createBuildingsLayer(rc: RenderContext): BuildingsLayer {
   // ---- bookkeeping
   let layoutDirty = true, lastCollect = -1e9, lightVersion = -1, frameNo = 0, timeSec = 0, greenDirty = true, lastGreen = -1e9, stateDirty = true;
   let selectedKey = '';
-  let lod0Key = '';
+  let lod0Key = 0;
+  const shown = new Uint8Array(NC * NC);
   const anims = new Map<string, { t0: number; from: number; to: number; dur: number }>();
   const fading: { obj: SceneObject; until: number }[] = [];
   const timerStart = new Map<string, number>();
@@ -219,10 +227,10 @@ export function createBuildingsLayer(rc: RenderContext): BuildingsLayer {
   }
 
   function buildSuper(s: number): void {
-    const sc = supers[s]!, sx = (s % NS) * 2, sy = Math.floor(s / NS) * 2, items: BatchItem[] = [];
+    const sc = supers[s]!, items: BatchItem[] = [];
     sc.ranges = [];
     let start = 0;
-    for (const c of [sy * NC + sx, sy * NC + sx + 1, (sy + 1) * NC + sx, (sy + 1) * NC + sx + 1]) {
+    for (const c of SUPER_CHUNKS[s]!) {
       let count = 0;
       const own: BatchItem[] = [];
       for (const o of byChunk[c]!) if (o.far) { const it = itemOf(o, 1); own.push(it); count += it.tpl.indexCount; }
@@ -350,7 +358,7 @@ export function createBuildingsLayer(rc: RenderContext): BuildingsLayer {
     for (let s = 0; s < supers.length; s++) buildSuper(s);
     for (let q = 0; q < 4; q++) buildMega(q);
     buildStatic(); buildGreen(); refreshState();
-    lod0Key = ''; glowDirty = true;
+    lod0Key = 0x7fffffff; glowDirty = true;
   }
 
   function keyOf(t: PickResult | null): string {
@@ -406,7 +414,9 @@ export function createBuildingsLayer(rc: RenderContext): BuildingsLayer {
         }
         layoutDirty = true;
       } else if (t === 'building/completed') { anims.set(`b${ev.id}`, { t0: timeSec, from: 0.72, to: 1, dur: 0.8 }); layoutDirty = true; }
-      else if (t.startsWith('building/') || t.startsWith('ruin/') || t.startsWith('landmark/') || t.startsWith('megaproject/') || t.startsWith('district/') || t === 'style/changed' || t === 'edict/changed' || t === 'codex/added') layoutDirty = true;
+      else if (t.startsWith('building/') || t.startsWith('ruin/') || t.startsWith('landmark/') || t.startsWith('megaproject/') || t.startsWith('district/') || t.startsWith('job/')
+        || t === 'rubble/cleared' || t === 'style/changed' || t === 'edict/changed' || t === 'codex/added' || t === 'echo/found' || t === 'pickup/collected'
+        || t === 'specialist/assigned' || t === 'light/stimmung') layoutDirty = true;
       else if (t === 'light/source' || t === 'light/shortage') stateDirty = true;
     },
     update(frame: FrameInfo) {
@@ -421,11 +431,11 @@ export function createBuildingsLayer(rc: RenderContext): BuildingsLayer {
       uWinTime.value = 0.22 + 0.78 * frame.night01 * (1 - 0.5 * late);
 
       for (let i = fading.length - 1; i >= 0; i--) if (fading[i]!.until <= timeSec) { anims.delete(fading[i]!.obj.key); fading.splice(i, 1); layoutDirty = true; }
-      if (!layoutDirty && view.derived.light.version !== lightVersion && timeSec - lastCollect > 1.5) layoutDirty = true;
+      if (!layoutDirty && (view.derived.light.version !== lightVersion ? timeSec - lastCollect > 1.5 : timeSec - lastCollect > REFRESH_SEC)) layoutDirty = true;
       if (layoutDirty && (timeSec - lastCollect > 0.12 || frameNo < 4)) recollect();
 
       // one batch per frame, nearest first
-      const lod0Now = rc.lod0Chunks();
+      const all0 = rc.lod0Chunks(), lod0Now = all0.length > quality.lod0MaxChunks ? all0.slice(0, quality.lod0MaxChunks) : all0;
       let budget = 1;
       for (const c of lod0Now) {
         const l = lod0.get(c);
@@ -434,20 +444,21 @@ export function createBuildingsLayer(rc: RenderContext): BuildingsLayer {
       }
       if (budget > 0) for (let s = 0; s < supers.length && budget > 0; s++) if (supers[s]!.stale) { buildSuper(s); budget--; }
       for (let q = 0; q < 4; q++) if (megas[q]!.stale) buildMega(q);
-      if (growth.step(view, dt)) greenDirty = true;
+      if (growth.step(view)) greenDirty = true;
       if (greenDirty && timeSec - lastGreen > 3 && budget > 0) buildGreen();
 
       // visibility
-      const key = lod0Now.join(',');
-      const shown = new Set<number>();
-      for (const c of lod0Now) { const l = lod0.get(c); if (l && (!l.a.empty || (l.b && !l.b.empty)) && chunkContent[c]) shown.add(c); }
-      for (const [c, l] of lod0) { const v = shown.has(c); l.a.mesh.visible = v && !l.a.empty; if (l.b) l.b.mesh.visible = v && !l.b.empty; }
-      supers.forEach((sc, s) => {
-        const sx = (s % NS) * 2, sy = Math.floor(s / NS) * 2;
+      let key = 0;
+      shown.fill(0);
+      for (const c of lod0Now) { key = (Math.imul(key, 31) + c + 1) | 0; const l = lod0.get(c); if (l && (!l.a.empty || (l.b && !l.b.empty)) && chunkContent[c]) shown[c] = 1; }
+      key = (Math.imul(key, 31) + lod0Now.length) | 0;
+      for (const [c, l] of lod0) { const v = shown[c] === 1; l.a.mesh.visible = v && !l.a.empty; if (l.b) l.b.mesh.visible = v && !l.b.empty; }
+      for (let s = 0; s < supers.length; s++) {
+        const cs = SUPER_CHUNKS[s]!;
         let mask = 0;
-        [sy * NC + sx, sy * NC + sx + 1, (sy + 1) * NC + sx, (sy + 1) * NC + sx + 1].forEach((c, i) => { if (shown.has(c)) mask |= 1 << i; });
-        applyHidden(sc, mask);
-      });
+        for (let i = 0; i < 4; i++) if (shown[cs[i]!]) mask |= 1 << i;
+        applyHidden(supers[s]!, mask);
+      }
       const cam = rc.cameraState();
       for (const m of megas) {
         const near = cam.distance <= quality.lod0Distance && Math.hypot(m.cx - cam.tx, m.cz - cam.tz) < 56;

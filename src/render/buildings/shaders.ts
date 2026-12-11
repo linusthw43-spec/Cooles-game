@@ -16,7 +16,14 @@ vec2 al_spin(vec2 o, float speed) {
   return vec2(o.x * c - o.y * s, o.x * s + o.y * c);
 }`;
 
-export const BUILDING_VERT = GLSL_COMMON_VERT + SPIN + /* glsl */ `
+// Kerzenhöhe (14.4): districts with flag 16 in uCellTex.A render lamps low and warm and windows dimmer
+const KERZE = /* glsl */ `
+float al_kerze(vec2 worldXZ) {
+  ivec2 c = clamp(ivec2(floor(worldXZ)), ivec2(0), ivec2(127));
+  return float((int(texelFetch(uCellTex, c, 0).a * 255.0 + 0.5) & 16) != 0);
+}`;
+
+export const BUILDING_VERT = GLSL_COMMON_VERT + SPIN + KERZE + /* glsl */ `
 in vec3 position;
 in vec4 normal;
 in vec2 uv;
@@ -29,6 +36,7 @@ out vec3 vWorld;
 out vec3 vNormal;
 out vec2 vUv;
 out vec4 vColor;
+out float vKerze;
 flat out vec4 vMat;
 flat out vec4 vS0;
 flat out vec4 vS1;
@@ -47,7 +55,8 @@ void main() {
     n.xz = al_spin(n.xz, mat.z);
     u = vec2(length(u), p.y);
   }
-  if ((flags & 2) != 0) p.y *= uLampScale;
+  vKerze = al_kerze(p.xz);
+  if ((flags & 2) != 0) p.y *= uLampScale * (1.0 - 0.4 * vKerze);
   vWorld = p;
   vNormal = n;
   vUv = u;
@@ -78,6 +87,7 @@ in vec3 vWorld;
 in vec3 vNormal;
 in vec2 vUv;
 in vec4 vColor;
+in float vKerze;
 flat in vec4 vMat;
 flat in vec4 vS0;      // clip progress, lit share, power, flags
 flat in vec4 vS1;      // accent rgb (display), charge
@@ -125,13 +135,17 @@ void main() {
     if ((flags & 16) != 0) share = max(share, 0.55 * uLook.x);
     if ((flags & 4) != 0) share = max(share, 0.5 * uLook.y * uNight);
     share = max(share, uLook.z * uNight);
-    if ((flags & 64) != 0 && h1 < 0.04) share = 1.0;      // one window that stays lit
+    if ((flags & 64) != 0 && h1 < 0.04) share = max(share, uNight);   // one window per house stays lit all night
+    bool echo = (flags & 32) != 0 && h1 < 0.035;            // a ruin that still holds an echo: one blinking cyan window
+    if (echo) share = 1.0;
     float lit = step(h1, share);
     vec3 wc = h2 < 0.7 ? vec3(1.0, 0.62, 0.26) : h2 < 0.9 ? vec3(1.0, 0.86, 0.66) : vec3(0.3, 0.86, 0.9);
     if ((flags & 4) != 0 && uLook.y > 0.5) wc = vec3(0.24, 0.86, 0.92);
+    if (echo) wc = vec3(0.3, 0.9, 1.0);
     albedo = mix(albedo, albedo * 0.3 + vec3(0.012, 0.02, 0.032), m);
     glowCol = wc;
-    glow = m * lit * (0.3 + 1.5 * uNight) * (0.7 + 0.3 * h2) * max(power, 0.3);
+    glow = m * lit * (0.3 + 1.5 * uNight) * (0.7 + 0.3 * h2) * max(power, 0.3) * (1.0 - 0.45 * vKerze);
+    if (echo) glow = m * (0.6 + 1.4 * uNight) * (0.25 + 0.75 * step(0.45, fract(uTime * 0.7 + h2)));
   } else if (mode == 2 || mode == 3) {                     // emissive, own colour or the accent
     vec3 col = mode == 3 ? mix(accent, vec3(1.0), vColor.r) : vColor.rgb;
     float k = anim == 4 ? step(vUv.y, vS1.a * 1.02 + 0.02) : al_anim(anim, vWorld, vUv, seed);
@@ -163,7 +177,7 @@ void main() {
   outColor = vec4(al_output(c, gl_FragCoord.xy), 1.0);
 }`;
 
-export const GLOW_VERT = GLSL_COMMON_VERT + /* glsl */ `
+export const GLOW_VERT = GLSL_COMMON_VERT + KERZE + /* glsl */ `
 in vec3 position;      // unit quad corner in xy
 in vec4 aPos;          // world x, y, z, size
 in vec4 aCol;          // display rgb, flags (1 lamp)
@@ -172,10 +186,11 @@ out vec2 vQ;
 out vec3 vCol;
 void main() {
   vec3 centre = aPos.xyz;
-  if (aCol.a > 0.5) centre.y *= uLampScale;
+  float kerze = aCol.a > 0.5 ? al_kerze(centre.xz) : 0.0;
+  if (aCol.a > 0.5) centre.y *= uLampScale * (1.0 - 0.4 * kerze);
   vec4 lf = al_lightField(centre.xz);
   float awake = smoothstep(0.05, 0.3, lf.r) * lf.g;
-  float warm = aCol.a > 0.5 ? mix(1.0, 0.8, step(uLampScale, 0.9)) : 1.0;
+  float warm = aCol.a > 0.5 ? mix(1.0, 0.8, max(step(uLampScale, 0.9), kerze)) : 1.0;
   vCol = pow(aCol.rgb, vec3(2.2)) * vec3(1.0, warm, warm * warm) * awake * (0.05 + 0.27 * uNight) * (1.0 - 0.75 * uDim) * uEmissiveBoost;
   vQ = position.xy;
   vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
