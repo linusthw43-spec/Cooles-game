@@ -1,4 +1,6 @@
 name: Android debug APK
+# Every push to main (or a manual run / v* tag) builds an installable debug APK (signed with the committed
+# debug keystore, so a new build installs over the previous one without wiping the save). Tags attach it to a release.
 on:
   push:
     branches: [main]
@@ -7,6 +9,10 @@ on:
 
 permissions:
   contents: write
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   apk:
@@ -22,23 +28,24 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+      - uses: android-actions/setup-android@v3
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
-      # The Capacitor project is committed by app-integration (ARCHITECTURE 20). Until then it is generated here.
-      - name: Generate the Android project if it is not committed yet
-        run: test -d android || npx cap add android
       - run: npx cap sync android
       - name: Build debug APK
         working-directory: android
-        run: chmod +x gradlew && ./gradlew assembleDebug --no-daemon
+        run: ./gradlew assembleDebug --no-daemon --stacktrace
+      - name: Name the APK after the commit
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk "afterlight-${GITHUB_SHA::7}-debug.apk"
       - uses: actions/upload-artifact@v4
         with:
           name: afterlight-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: afterlight-*-debug.apk
+          if-no-files-found: error
       - name: Attach to release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: android/app/build/outputs/apk/debug/app-debug.apk
+          files: afterlight-*-debug.apk

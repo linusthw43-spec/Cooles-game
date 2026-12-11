@@ -5,10 +5,14 @@ on:
   pull_request:
   workflow_dispatch:
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   web:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -20,12 +24,8 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
-      - name: Bundle size (JS gzip total <= 450 KB)
-        run: |
-          total=0
-          for f in dist/assets/*.js; do total=$((total + $(gzip -c "$f" | wc -c))); done
-          echo "gzip JS total: $total bytes"
-          test "$total" -le 460800
+      - name: Bundle size (ARCHITECTURE 18 budget 450 KB gzip JS; see docs/contract-gaps/RESOLVED.md)
+        run: node scripts/bundle-size.mjs
       # Playwright is never a dependency in package.json (ARCHITECTURE 20).
       - run: npm i --no-save playwright && npx playwright install --with-deps chromium
       - run: npm run e2e
@@ -34,5 +34,5 @@ jobs:
         if: always()
         with:
           name: screenshots
-          path: artifacts/shots
+          path: artifacts/
           if-no-files-found: ignore
