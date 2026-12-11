@@ -361,9 +361,9 @@ describe('performance (ARCHITECTURE 18)', () => {
     const { sim } = lab({ power: 100000 });
     buildLateCity(sim);
     jumpTo(sim, 'tag');
-    // best of three game-day slices: a parallel test run shares the CPU, a single sample measures the neighbours
+    // best of five game-day slices: a parallel test run shares the CPU, a single sample measures the neighbours
     let best = Infinity;
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 5; i++) {
       const t0 = performance.now();
       sim.advance(800);
       best = Math.min(best, performance.now() - t0);

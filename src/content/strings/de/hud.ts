@@ -181,6 +181,7 @@ export const hudStrings: StringTable = {
   'hud.insp.actions': 'Aktionen',
   'hud.insp.upgrade': 'Ausbauen',
   'hud.insp.upgrade.detail': 'Dauert {time}',
+  'hud.insp.growsWithWunder': 'Das Feuer wächst nicht durch Ausbau. Es steigt mit jedem Wunder, das die Stadt vollendet. Als Nächstes:',
   'hud.insp.convert': 'Umbauen zu {name}',
   'hud.insp.move': 'Versetzen',
   'hud.insp.pause': 'Pausieren',

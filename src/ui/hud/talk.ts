@@ -3,6 +3,7 @@
 import type { SpeakerId, TutorialStepDef } from '../../core/content';
 import type { Cell } from '../../core/types';
 import { MAP_W } from '../../core/constants';
+import { OCC_BLOCKED } from '../../core/derived';
 import { has, t } from '../../core/strings';
 import { Button, Icon, Modal, Portrait, Scope, Swatches, TextField, Typewriter, h, onTap, uiLayer } from '../kit';
 import { suggestAccents, suggestName } from './model';
@@ -199,13 +200,29 @@ export function stepCell(hud: Hud, kind: NonNullable<TutorialStepDef['cell']>): 
   const explored = (c: Cell): boolean => v.q.light.exploredAt(c.x, c.y);
   if (kind === 'nearestRubble') {
     const cells: Cell[] = [];
-    for (let r = 1; r <= 24 && cells.length === 0; r++) {
+    for (let r = 1; r <= 24; r++) {
       for (let y = home.y - r; y <= home.y + r; y++) for (let x = home.x - r; x <= home.x + r; x++) {
         if (Math.max(Math.abs(x - home.x), Math.abs(y - home.y)) !== r || x < 0 || y < 0 || x >= MAP_W || y >= MAP_W) continue;
         if (v.q.city.rubbleAt(x, y) && explored({ x, y }) && v.q.light.levelAt(x, y) > 0) cells.push({ x, y });
       }
     }
-    return best(cells, (c) => c);
+    // a cell with a building or ruin a few cells towards the camera hides behind it (the Leuchtfeuer tower above all):
+    // point at the nearest cell the player can actually see and tap, and only fall back to a hidden one
+    const cam = hud.render.camera.get();
+    const sx = Math.sin(cam.yaw), sz = Math.cos(cam.yaw);
+    const occ = v.derived.occupancy;
+    const hidden = (c: Cell): boolean => {
+      for (let k = 1; k <= 6; k++) {
+        for (const side of [-0.7, 0, 0.7]) {
+          const x = Math.round(c.x + sx * k + sz * side), y = Math.round(c.y + sz * k - sx * side);
+          if (x < 0 || y < 0 || x >= MAP_W || y >= MAP_W) continue;
+          const o = occ[y * MAP_W + x]!;
+          if (o >= 0 || (o <= -2 && o > OCC_BLOCKED)) return true;
+        }
+      }
+      return false;
+    };
+    return best(cells.filter((c) => !hidden(c)), (c) => c) ?? best(cells, (c) => c);
   }
   if (kind === 'nearestRuin') {
     // a ruin counts as found when any of its cells was revealed (the city's rectLight); point at a revealed cell of it

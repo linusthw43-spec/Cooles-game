@@ -254,6 +254,18 @@ describe('Leuchtkraft, rank, achievements', () => {
     expect(l.funken()).toBe(40);                                              // the milestones of one sweep meet the old cap
   });
 
+  it('the Stadtrang starts with chapter 1: the prologue light earns no rank and no reward (GAME_DESIGN 15.1, 18)', () => {
+    const l = lab({ chapter: 0 });
+    l.seconds(5);
+    expect(l.sim.derived.econ.leuchtkraft).toBeGreaterThan(28 * 4);           // the light alone would be worth rank 2
+    expect(l.sim.state.rank).toBe(0);
+    expect(l.eventsOf('rank/up')).toEqual([]);
+    l.state.story.chapter = 1;
+    l.seconds(5);
+    expect(l.sim.state.rank).toBe(7);
+    expect(l.eventsOf('rank/up').map((e) => e.rank)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+  });
+
   it('beyond rank 30 every rank needs the same flat step, up to 50', () => {
     const l = lab({ mods: [{ stat: 'leuchtkraft', op: 'add', value: 28 * 900 + 2 * 1500 - 1600 }] });
     l.seconds(5);

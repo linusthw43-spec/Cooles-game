@@ -7,6 +7,8 @@ import type { PickResult } from '../../core/ports';
 import type { BuildingInst } from '../../core/state';
 import type { CommandResult } from '../../core/sim';
 import { MAP_W } from '../../core/constants';
+import { footprintRect } from '../../core/grid';
+import type { CellRect } from '../../core/types';
 import { fmtDuration, fmtNum, t } from '../../core/strings';
 import { Button, CostRow, Icon, Meter, Portrait, Scope, Sheet, Swatches, h, keyedList, onTap } from '../kit';
 import { thumb } from './build';
@@ -127,7 +129,19 @@ function buildingBody(hud: Hud, s: Scope, id: number): { title: () => string; bo
   // ---- actions
   const acts = h('div.hud-acts');
   const up = (): ReturnType<typeof game.view.q.city.upgradeInfo> => game.view.q.city.upgradeInfo(id);
-  if (def.levels.length > 1) {
+  // fixed buildings are not built up: the Leuchtfeuer grows with the Wunder stages (beaconLevel), a Wunder with its own stages
+  const builtUp = !(def.placement === 'fixed' && type !== 'unterschlupf');
+  if (def.levels.length > 1 && type === 'leuchtfeuer') {
+    const next = h('p.hud-act__what');
+    const how = h('p.hud-muted', null, t('hud.insp.growsWithWunder'));
+    s.bind(() => inst()?.level ?? 0, (l) => {
+      const more = l > 0 && l < def.levels.length;
+      next.textContent = more ? t('building.' + type + '.lv' + (l + 1)) : '';
+      next.hidden = !more;
+      how.hidden = !more;
+    });
+    acts.appendChild(h('div.hud-actcard', null, how, next));
+  } else if (def.levels.length > 1 && builtUp) {
     const cost = h('div.hud-act__cost');
     const upBtn = actionButton(s, {
       label: t('hud.insp.upgrade'), icon: 'up', kind: 'primary', anchor: 'inspector.upgrade',
@@ -137,7 +151,7 @@ function buildingBody(hud: Hud, s: Scope, id: number): { title: () => string; bo
     });
     const lv = h('p.hud-act__what');
     s.bind(() => { const b = inst(); return b ? b.level : 0; }, (l) => { const key = 'building.' + type + '.lv' + (l + 1); lv.textContent = l > 0 && l < def.levels.length ? t(key) : ''; lv.hidden = !(l > 0 && l < def.levels.length); });
-    s.bind(() => up() !== null, (has) => { cost.replaceChildren(has ? CostRow(s, () => up()?.cost ?? {}) : h('span.hud-muted', null, t('reason.max_level'))); });
+    s.bind(() => up() !== null, (has) => { cost.replaceChildren(...(has ? [CostRow(s, () => up()?.cost ?? {})] : [])); cost.hidden = !has; });   // at the last level the button's note says why
     acts.appendChild(h('div.hud-actcard', null, upBtn, cost, lv));
   }
   if (def.convertTo) {
@@ -477,6 +491,39 @@ function quelleBody(hud: Hud, s: Scope, id: string): { title: () => string; body
 
 // ------------------------------------------------------------------------------------------------ registration
 
+/** Ground rect of an inspected building or ruin (the targets a tap can lie under the sheet). */
+function targetRect(hud: Hud, hit: PickResult): CellRect | null {
+  const v = hud.game.view;
+  if (hit.k === 'building') {
+    const b = v.derived.buildingIndex.get(hit.id);
+    const def = b ? v.content.buildings[b.type] : undefined;
+    return b && def ? footprintRect(def.size, b.x, b.y, b.rot) : null;
+  }
+  if (hit.k === 'ruin') return v.derived.world.ruins.find((r) => r.id === hit.ruin)?.rect ?? null;
+  return null;
+}
+
+/** A tapped building low on the screen ends up under the sheet that opens for it: the camera glides it into the free area. */
+function keepInView(hud: Hud, scope: Scope, el: HTMLElement, hit: PickResult): void {
+  const r = targetRect(hud, hit);
+  if (!r) return;
+  let live = true;
+  scope.add(() => { live = false; });
+  requestAnimationFrame(() => {
+    if (!live || !el.isConnected) return;
+    const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+    const p = hud.render.project(cx, 0.5, cy);
+    const box = el.getBoundingClientRect();                       // its size: the sheet may still be sliding in
+    let top = 0;
+    for (const band of document.querySelectorAll<HTMLElement>('[data-inset="top"]')) top = Math.max(top, band.getBoundingClientRect().bottom);
+    const landscape = window.innerWidth > window.innerHeight;
+    const left = hud.game.settings.leftHanded;
+    const covered = !p.visible || p.y < top + 8
+      || (landscape ? (left ? p.x < box.width + 16 : p.x > window.innerWidth - box.width - 16) : p.y > window.innerHeight - box.height - 24);
+    if (covered) void hud.render.camera.focusCell(Math.floor(cx), Math.floor(cy));
+  });
+}
+
 export function registerInspector(hud: Hud): void {
   const { ui, game, render } = hud;
 
@@ -521,6 +568,7 @@ export function registerInspector(hud: Hud): void {
       scope.add(() => render.select(null));
       const el = Sheet({ title: made.title(), onClose: () => ui.close('inspector') }, made.body);
       el.dataset.kind = hit!.k;
+      keepInView(hud, scope, el, hit!);
       return { el, scope };
     },
   });

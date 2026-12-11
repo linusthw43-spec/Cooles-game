@@ -7,7 +7,7 @@ import { Button, Icon, Meter, Portrait, Scope, Tabs, TextField, h, onTap } from 
 import type { UiPort } from '../kit';
 import { achievementGroups, codexEntries, echoCounts, faehrteSteps, groupEchos, indexParam, visibleWachbuchTabs, wachbuchTab } from './model';
 import type { EchoGroupKey, WachbuchTab } from './model';
-import { card, frame, keepTabInView, paragraphs, pill, run, section, slot } from './shared';
+import { card, frame, keepTabInView, paragraphs, pill, run, section, slot, tt } from './shared';
 
 const TAB_ICON: Record<WachbuchTab, string> = {
   echos: 's-echo', stimmen: 's-person', orte: 'map', fundstuecke: 's-box', sternbilder: 's-stars', andenken: 's-heart', chronik: 's-quill', erfolge: 's-crown',
@@ -19,7 +19,7 @@ export function registerWachbuch(ui: UiPort): void {
   const v = () => game.view;
 
   const threadOf = (id: string): string | null => v().content.echos.find((e) => e.id === id)?.thread ?? null;
-  const threadName = (key: EchoGroupKey): string => (key === 'alltag' ? (has('thread.alltag') ? t('thread.alltag') : t('scr.wachbuch.alltag')) : t('thread.' + key));
+  const threadName = (key: EchoGroupKey): string => (key === 'alltag' ? (has('thread.alltag') ? t('thread.alltag') : t('scr.wachbuch.alltag')) : tt(ui, 'thread.' + key));   // thread E is named after the KI
   const codexName = (cat: CodexCategory, id: string): string => {
     if (cat === 'sternbilder') { const own = v().state.story.constellations[id]; if (own) return own; }
     if (cat === 'orte') return t('district.' + id + '.name');

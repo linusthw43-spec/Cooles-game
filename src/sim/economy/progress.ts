@@ -200,6 +200,9 @@ export function tickRank(ctx: SimContext, rt: Runtime): void {
   computeLeuchtkraft(ctx, rt);
   const { state, content, balance } = ctx;
   const lk = ctx.derived.econ.leuchtkraft;
+  // the Stadtrang arrives with chapter 1 (GAME_DESIGN 15.1): in the prologue the start light alone would pass ranks 1 and 2
+  // and fill the store before the first rubble, which the tutorial promises to show going into the store (5.1)
+  if (state.story.chapter < 1) return;
   while (state.rank < balance.rank.max && lk + EPS >= rankThreshold(ctx, state.rank + 1)) {
     state.rank += 1;
     const reward = content.ranks[state.rank];
