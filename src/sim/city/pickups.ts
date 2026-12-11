@@ -47,29 +47,28 @@ function make(ctx: SimContext, kind: Kind, cell: Cell, rng: Rng): void {
   }
 }
 
-/** Spawns up to `picks` groups of pickups on dark cells next to the light; a district's `saumRate` scales each group. */
-function spawnAtSaum(ctx: SimContext, kind: Kind, picks: number, cap: number, district?: DistrictId): void {
-  if (picks <= 0 || countKind(ctx, kind) >= cap) return;
+/**
+ * Spawns pickups on dark cells next to the light. `base` is the rolled amount; with `scaled` it goes through
+ * `stat('saumRate', base, { district })` (12.1), the district being the one asked for or the one of the first Saum cell drawn.
+ */
+function spawnAtSaum(ctx: SimContext, kind: Kind, base: number, cap: number, opts: { district?: DistrictId; scaled: boolean }): void {
+  if (base <= 0 || countKind(ctx, kind) >= cap) return;
   const rng = ctx.rng('ambient');
   const blass = ctx.state.light.blass;
   let cells = ctx.q.light.saumCells(SAUM_SAMPLE).filter((c) => inMap(c.x, c.y) && !pickupOn(ctx, c.x, c.y) && !blass.includes(idx(c.x, c.y)));
-  if (district) {
-    const own = cells.filter((c) => ctx.districtAt(c.x, c.y) === district);
+  if (opts.district) {
+    const own = cells.filter((c) => ctx.districtAt(c.x, c.y) === opts.district);
     if (own.length > 0) cells = own;
   }
-  for (let n = 0; n < picks && cells.length > 0; n++) {
-    const first = cells.splice(rng.int(cells.length), 1)[0]!;
-    const d = ctx.districtAt(first.x, first.y);
-    const group = Math.max(0, Math.round(ctx.stat('saumRate', 1, d ? { district: d } : undefined)));
-    for (let m = 0; m < group; m++) {
-      if (countKind(ctx, kind) >= cap) return;
-      let cell: Cell | undefined = first;
-      if (m > 0) {
-        const k = cells.findIndex((c) => ctx.districtAt(c.x, c.y) === d);
-        cell = k >= 0 ? cells.splice(k, 1)[0] : undefined;
-      }
-      if (cell) make(ctx, kind, cell, rng);
-    }
+  if (cells.length === 0) return;
+  const first = cells.splice(rng.int(cells.length), 1)[0]!;
+  const d = opts.district ?? ctx.districtAt(first.x, first.y);
+  const total = opts.scaled ? Math.max(0, Math.round(ctx.stat('saumRate', base, d ? { district: d } : undefined))) : base;
+  let cell: Cell | undefined = first;
+  for (let n = 0; n < total && cell; n++) {
+    if (countKind(ctx, kind) >= cap) return;
+    make(ctx, kind, cell, rng);
+    cell = cells.length > 0 ? cells.splice(rng.int(cells.length), 1)[0] : undefined;
   }
 }
 
@@ -94,16 +93,16 @@ export function onPhase(ctx: SimContext, phase: DayPhase): void {
     addPickup(ctx, { kind: 'saumlicht', x: b.x, y: b.y });
   }
   const [lo, hi] = ctx.balance.saumlicht.perPhase;
-  spawnAtSaum(ctx, kind, lo + ctx.rng('ambient').int(Math.max(0, hi - lo) + 1), cap);
+  spawnAtSaum(ctx, kind, lo + ctx.rng('ambient').int(Math.max(0, hi - lo) + 1), cap, { scaled: true });
 }
 
 export function onFloodEnded(ctx: SimContext): void {
-  spawnAtSaum(ctx, 'treibgut', 3 + ctx.rng('ambient').int(4), ctx.balance.saumlicht.treibgutCap);
+  spawnAtSaum(ctx, 'treibgut', 3 + ctx.rng('ambient').int(4), ctx.balance.saumlicht.treibgutCap, { scaled: false });
 }
 
 export function onPulse(ctx: SimContext, district: DistrictId): void {
   const [lo, hi] = ctx.balance.funken.lichtpuls.saum;
-  spawnAtSaum(ctx, saumKind(ctx), lo + ctx.rng('ambient').int(Math.max(0, hi - lo) + 1), ctx.balance.saumlicht.cap, district);
+  spawnAtSaum(ctx, saumKind(ctx), lo + ctx.rng('ambient').int(Math.max(0, hi - lo) + 1), ctx.balance.saumlicht.cap, { district, scaled: false });
 }
 
 /** A salvaged ruin sometimes leaves a cache on its ground. */
@@ -203,9 +202,11 @@ export function collect(ctx: SimContext, p: Pickup, auto: boolean): void {
   ctx.emit({ type: 'pickup/collected', id: p.id, kind: p.kind, x: p.x, y: p.y, auto });
 }
 
+/** The pickup under a tap (within one cell); pickups on cells the light never revealed stay hidden. */
 export function pickupAt(ctx: SimContext, x: number, y: number): Pickup | null {
   let best: Pickup | null = null;
   for (const p of ctx.state.pickups.list) {
+    if (Math.abs(p.x - x) > 1 || Math.abs(p.y - y) > 1 || !ctx.q.light.exploredAt(p.x, p.y)) continue;
     if (p.x === x && p.y === y) return p;
     if (!best && Math.abs(p.x - x) <= 1 && Math.abs(p.y - y) <= 1) best = p;
   }

@@ -24,6 +24,12 @@ function rubbleLoot(rng: Rng, chapter: number): Bundle {
   return loot;
 }
 
+/** Rubble is the district's to give: light spilling over a border does not open a district (its loot scales with its chapter). */
+function inOpenDistrict(ctx: SimContext, x: number, y: number): boolean {
+  const d = ctx.districtAt(x, y);
+  return d !== null && ctx.districtOpen(d);
+}
+
 function clearRubble(ctx: SimContext, i: number, auto: boolean): void {
   const r = rt(ctx);
   const x = i % MAP_W;
@@ -42,6 +48,7 @@ const clear: Handler<'rubble/clear'> = {
   check(ctx, cmd) {
     if (!Number.isInteger(cmd.x) || !Number.isInteger(cmd.y) || !inMap(cmd.x, cmd.y)) return no('invalid');
     if (!rubbleAt(ctx, cmd.x, cmd.y)) return no('nothing');
+    if (!inOpenDistrict(ctx, cmd.x, cmd.y)) return no('district_closed');
     if (!ctx.q.light.exploredAt(cmd.x, cmd.y)) return no('unexplored');
     return ctx.q.light.levelAt(cmd.x, cmd.y) >= 1 ? OK : no('dark');
   },
@@ -57,7 +64,7 @@ function sweepCells(ctx: SimContext, cells: readonly number[]): number[] {
     if (!Number.isInteger(i) || i < 0 || i >= ctx.derived.world.rubble.length || out.includes(i)) continue;
     const x = i % MAP_W;
     const y = (i - x) / MAP_W;
-    if (rubbleAt(ctx, x, y) && ctx.q.light.levelAt(x, y) >= 1) out.push(i);
+    if (rubbleAt(ctx, x, y) && inOpenDistrict(ctx, x, y) && ctx.q.light.levelAt(x, y) >= 1) out.push(i);
   }
   return out;
 }
@@ -97,7 +104,8 @@ export function helperTick(ctx: SimContext): void {
     if (helpers <= 0) break;
     if (r.cleared[i] === 1) continue;
     const x = i % MAP_W;
-    if (ctx.q.light.levelAt(x, (i - x) / MAP_W) < 1) continue;
+    const y = (i - x) / MAP_W;
+    if (ctx.q.light.levelAt(x, y) < 1 || !inOpenDistrict(ctx, x, y)) continue;
     clearRubble(ctx, i, true);
     helpers--;
     any = true;

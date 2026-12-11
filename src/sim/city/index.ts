@@ -2,7 +2,7 @@
 // Exports exactly the system object and the world generator; everything else in this directory is internal.
 import { DISTRICTS, LANDMARK_IDS, MEGAPROJECT_IDS } from '../../core';
 import type { CityQueries, DistrictId, Modifier, SimContext, SimSystem } from '../../core';
-import { buildRuntime, defOf, districtOf, rt } from './rt';
+import { buildRuntime, defOf, districtOf, districtOfRect, rt } from './rt';
 import { buildCommands, placeFixed } from './buildings';
 import { applyEffect, districtCommands, onQuelleTended } from './districts';
 import { countFinishing, processTimers, recomputeVerbuende, syncCrews } from './jobs';
@@ -73,7 +73,7 @@ export const citySystem: SimSystem<CityQueries> = {
         if (b) noteLevel3(ctx, districtOf(ctx, b));
         break;
       }
-      case 'building/removed': noteLevel3(ctx, ctx.districtAt(ev.rect.x, ev.rect.y)); break;
+      case 'building/removed': noteLevel3(ctx, districtOfRect(ctx, ev.rect)); break;
       default: break;
     }
   },

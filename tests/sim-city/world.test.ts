@@ -153,8 +153,7 @@ describe('generateWorld', () => {
       const def = content.districts[d];
       const mine = w.ruins.filter((r) => r.district === d);
       expect(mine.filter((r) => r.landmark).map((r) => r.landmark).sort()).toEqual([...def.landmarks].sort());
-      expect(mine.filter((r) => !r.landmark).length).toBeGreaterThanOrEqual(Math.floor(def.counts.ruins * 0.8));
-      expect(mine.filter((r) => !r.landmark).length).toBeLessThanOrEqual(def.counts.ruins + 1);
+      expect(mine.filter((r) => !r.landmark).length, d + ' ruins').toBe(def.counts.ruins);
       for (const r of mine) {
         if (r.landmark) expect([r.rect.w, r.rect.h]).toEqual(content.landmarks[r.landmark].size);
         else expect(r.protected).toBe(def.ruinsProtected === true);
@@ -168,7 +167,7 @@ describe('generateWorld', () => {
         rubble += w.rubble[i]!;
         if (w.terrain[i] === Terrain.Water) water++;
       }
-      expect(rubble).toBeGreaterThanOrEqual(Math.floor(def.counts.rubble * 0.8));
+      expect(rubble, d + ' rubble').toBe(def.counts.rubble);
       if (def.waterRows) {
         expect(water).toBeGreaterThan(def.waterRows * def.rect.w);
         for (let x = def.rect.x; x < def.rect.x + def.rect.w; x++) {

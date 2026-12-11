@@ -8,7 +8,7 @@ import {
   MOVE_SECONDS, OK, OP_CONVERT, OP_MOVE, addInto, countOfType, defOf, districtOf, districtOfRect, extAdd, extBundle, extClear, extGet, extSet,
   grant, isEmpty, no, occupy, rectOf, rt, sameRect, scaled, ticksOf, vacate,
 } from './rt';
-import { crewFree, processTimers, queueOpen, startTimer, submitJob, syncCrews } from './jobs';
+import { crewFree, holdPause, processTimers, queueOpen, startTimer, submitJob, syncCrews } from './jobs';
 import { convertCost, crewless, levelDef, placeCost, stageOf, upgradeCost, workSeconds } from './values';
 
 type Handler<T extends Command['type']> = CommandHandler<Extract<Command, { type: T }>>;
@@ -133,8 +133,10 @@ export function removeBuilding(ctx: SimContext, inst: BuildingInst): void {
   extClear(ctx, 'p', inst.id);
   extClear(ctx, 'lj', inst.id);
   extSet(ctx, 'op.' + inst.id, 0);
+  extSet(ctx, 'held.' + inst.id, 0);
   const job = state.jobs.findIndex((j) => j.k === 'building' && j.id === inst.id);
-  if (job >= 0) state.jobs.splice(job, 1);
+  const dropped = job >= 0 ? state.jobs.splice(job, 1)[0] : undefined;
+  if (dropped) ctx.emit({ type: 'job/cancelled', job: dropped });
   ctx.emit({ type: 'building/removed', id: inst.id, building: inst.type, rect });
   syncCrews(ctx);
 }
@@ -270,6 +272,7 @@ export function runConvert(ctx: SimContext, b: BuildingInst): void {
   if (crewless(target)) {
     extSet(ctx, 'op.' + b.id, OP_CONVERT);
     const ticks = ticksOf(workSeconds(ctx, b, 'convert'));
+    holdPause(ctx, b);
     b.state = 'upgrading';
     startTimer(ctx, b, ticks);
     ctx.emit({ type: 'building/upgradeStarted', id: b.id });
@@ -283,9 +286,13 @@ export function runConvert(ctx: SimContext, b: BuildingInst): void {
 /** What a demolition pays back (12.1): everything spent within `refund.fullSeconds`, otherwise the partial share. */
 export function refundOf(ctx: SimContext, b: BuildingInst): Bundle {
   const paid = extBundle(ctx, 'p', b.id);
+  // work that no crew has started yet comes back in full, exactly as job/cancel would give it back
+  if (b.state === 'queued') return scaled(paid, 1, Math.floor);
+  const waiting = b.pending !== undefined ? extBundle(ctx, 'lj', b.id) : {};
   const fresh = ctx.tick - b.builtAt <= ctx.balance.refund.fullSeconds * 4;
   const share = fresh ? 1 : Math.min(1, Math.max(0, ctx.balance.refund.partial + ctx.stat('demolishRefund', 0)));
-  return scaled(paid, share, Math.floor);
+  const spent = addInto({ ...paid }, waiting, -1);
+  return addInto(scaled(spent, share, Math.floor), waiting);
 }
 
 // ------------------------------------------------------------------------------------------------ commands

@@ -543,15 +543,30 @@ function placeRuins(l: Local): void {
   if (archs.length === 0) return;
   const far = (r: CellRect): boolean => !l.start || beaconDistRect(g, r) > START_RADIUS + 0.5;
   const have = g.w.ruins.filter((r) => r.district === l.id && r.landmark === undefined).length;
+  const spotFor = (w: number, h: number): CellRect | null =>
+    findSpot(l, w, h, 1, 90, (r) => lotFree(l, r) && far(r) && touchesStreet(l, r)) ?? findSpot(l, w, h, 1, 0, (r) => lotFree(l, r) && far(r));
   for (let n = have; n < def.counts.ruins; n++) {
     const arch = rng.weighted(archs, (a) => def.ruinWeights[a.id] ?? 0);
     const size = rng.pick(arch.sizes);
     const turn = rng.chance(0.5);
     const w = turn ? size[1] : size[0];
     const h = turn ? size[0] : size[1];
-    const rect = findSpot(l, w, h, 1, 90, (r) => lotFree(l, r) && far(r) && touchesStreet(l, r))
-      ?? findSpot(l, w, h, 1, 0, (r) => lotFree(l, r) && far(r));
-    if (rect) addRuin(l, arch, rect);
+    const rect = spotFor(w, h) ?? spotFor(h, w);
+    if (rect) {
+      addRuin(l, arch, rect);
+      continue;
+    }
+    // a crowded district: the count is binding, so fall back to the smallest footprint any weighted archetype allows
+    const fallback = archs
+      .flatMap((a) => a.sizes.map((s) => ({ a, s })))
+      .sort((p, q) => p.s[0] * p.s[1] - q.s[0] * q.s[1] || (p.a.id < q.a.id ? -1 : p.a.id > q.a.id ? 1 : 0));
+    for (const { a, s } of fallback) {
+      const r = spotFor(s[0], s[1]) ?? spotFor(s[1], s[0]);
+      if (r) {
+        addRuin(l, a, r);
+        break;
+      }
+    }
   }
 }
 

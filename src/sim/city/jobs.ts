@@ -74,6 +74,11 @@ export function jobTicks(ctx: SimContext, job: Job): number {
 
 // ------------------------------------------------------------------------------------------------ starting work
 
+/** A paused building stays paused through an upgrade or conversion: the player switched it off on purpose. */
+export function holdPause(ctx: SimContext, b: BuildingInst): void {
+  extSet(ctx, 'held.' + b.id, b.state === 'paused' ? 1 : 0);
+}
+
 /** Starts a timer on a building without the Bauliste (small buildings, conversions, moves). */
 export function startTimer(ctx: SimContext, b: BuildingInst, ticks: number, from = ctx.tick): void {
   b.timerEnd = from + ticks;
@@ -91,6 +96,7 @@ function startJob(ctx: SimContext, job: Job, from: number): void {
     } else {
       extSet(ctx, 'op.' + b.id, b.pending === 'convert' ? OP_CONVERT : OP_UPGRADE);
       delete b.pending;
+      holdPause(ctx, b);
       b.state = 'upgrading';
       ctx.emit({ type: 'building/upgradeStarted', id: b.id });
     }
@@ -140,7 +146,8 @@ function finishBuilding(ctx: SimContext, b: BuildingInst): void {
   const op = extGet(ctx, 'op.' + b.id);
   extSet(ctx, 'op.' + b.id, 0);
   extClear(ctx, 'lj', b.id);
-  b.state = 'active';
+  b.state = extGet(ctx, 'held.' + b.id) === 1 ? 'paused' : 'active';
+  extSet(ctx, 'held.' + b.id, 0);
   if (op === OP_UPGRADE) {
     b.level += 1;
     ctx.emit({ type: 'building/completed', id: b.id, level: b.level });

@@ -48,12 +48,14 @@ export function makeQueries(ctx: SimContext): CityQueries {
   return {
     canPlace: (building, x, y, rot, movingId) => checkPlacement(ctx, building, x, y, rot, movingId).check,
 
-    buildList: () => (Object.keys(content.buildings) as BuildingId[]).filter((id) => content.buildings[id].placement !== 'fixed').map((id) => {
-      const cost = placeCost(ctx, id);
-      let count = 0;
-      for (const b of state.buildings.list) if (b.type === id) count++;
-      return { id, unlocked: ctx.unlocked(id), affordable: ctx.res.has(cost), cost, count };
-    }),
+    buildList: () => {
+      const counts = new Map<BuildingId, number>();
+      for (const b of state.buildings.list) counts.set(b.type, (counts.get(b.type) ?? 0) + 1);
+      return (Object.keys(content.buildings) as BuildingId[]).filter((id) => content.buildings[id].placement !== 'fixed').map((id) => {
+        const cost = placeCost(ctx, id);
+        return { id, unlocked: ctx.unlocked(id), affordable: ctx.res.has(cost), cost, count: counts.get(id) ?? 0 };
+      });
+    },
 
     buildCost: (building) => (content.buildings[building] ? placeCost(ctx, building) : {}),
 
