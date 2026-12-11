@@ -6,22 +6,26 @@ import { BEAT, LOOKAHEAD_SEC, composeTo, mixParams } from './composer';
 import type { ComposerContext, NoteSink, Scene, VoiceId } from './composer';
 import type { SfxPart } from './sfx';
 import { partLength } from './sfx';
-import { voiceParts } from './voices';
-import type { VoicePart } from './voices';
+import { pickVoice, tailFrom, voiceParts, voicePriority } from './voices';
+import type { VoicePart, VoiceSlot } from './voices';
 import { hash01 } from './theory';
 
-type Pool = 'music' | 'sfx' | 'ui';
-interface Voice {
-  pool: Pool;
+export type Pool = 'music' | 'sfx' | 'ui';
+interface Voice extends VoiceSlot {
   filter: BiquadFilterNode; env: GainNode; pan: StereoPannerNode; rev: GainNode; dly: GainNode;
-  end: number;                                       // context time at which the voice is silent again
+  // end: context time at which the voice is silent again · rel: when its release starts · prio: voicePriority of its note
   srcs: AudioScheduledSourceNode[];
 }
 type Part = SfxPart & Partial<Pick<VoicePart, 'unison' | 'delay' | 'detune'>>;
 
 const INTERVAL_MS = 40;
-/** Voices per pool: 48 in total normally, 24 once the device shows it is struggling. */
-const POOLS: Record<24 | 48, Record<Pool, number>> = { 48: { music: 26, sfx: 16, ui: 6 }, 24: { music: 12, sfx: 8, ui: 4 } };
+/**
+ * Voices per pool: 48 in total normally, 24 once the device shows it is struggling. The score's bed alone holds up to
+ * 16 voices (overlapping drone and pad notes with their long releases); with every night layer on it peaks near 34.
+ */
+export const POOLS: Record<24 | 48, Record<Pool, number>> = { 48: { music: 34, sfx: 11, ui: 3 }, 24: { music: 17, sfx: 5, ui: 2 } };
+/** Sound effects all share one priority: among themselves the oldest tail goes first. */
+const SFX_PRIO = 1;
 
 export interface MusicInput { tier: number; night01: number; ctx: ComposerContext; seed: number }
 
@@ -40,7 +44,7 @@ export class AudioEngine {
   private readonly revSfx: GainNode;
   private readonly delayIn: GainNode;
   private readonly noise: AudioBuffer;
-  private voices: Voice[] = [];
+  private pools: Record<Pool, Voice[]> = { music: [], sfx: [], ui: [] };
   private budget: 24 | 48 = 48;
   private timer: ReturnType<typeof setInterval> | null = null;
   private origin = 0;                                  // context time of music time 0
@@ -161,7 +165,7 @@ export class AudioEngine {
   playSfx(parts: readonly SfxPart[], pool: 'sfx' | 'ui', opts: { gain: number; pan: number; delay: number }): void {
     if (this.ctx.state !== 'running') return;
     const t0 = this.ctx.currentTime + 0.01 + Math.max(0, opts.delay);
-    for (const p of parts) this.start1(p, pool, t0 + p.t, opts.gain, opts.pan);
+    for (const p of parts) this.start1(p, pool, t0 + p.t, opts.gain, opts.pan, SFX_PRIO);
   }
 
   // ---- scheduler
@@ -227,16 +231,18 @@ export class AudioEngine {
     const parts = this.tmp;
     parts.length = 0;
     voiceParts({ t, dur, midi, vel, voice, pan, detune }, parts);
-    for (const p of parts) this.start1(p, 'music', at + p.t, 1, 0);
+    const prio = voicePriority(voice);
+    for (const p of parts) this.start1(p, 'music', at + p.t, 1, 0, prio);
   }
 
   // ---- voices
   private allocVoices(): void {
     const c = this.ctx;
-    for (const v of this.voices) { v.pan.disconnect(); v.rev.disconnect(); v.dly.disconnect(); }
-    this.voices = [];
     const sizes = POOLS[this.budget];
     for (const pool of ['music', 'sfx', 'ui'] as const) {
+      for (const v of this.pools[pool]) { v.pan.disconnect(); v.rev.disconnect(); v.dly.disconnect(); }
+      const list: Voice[] = [];
+      this.pools[pool] = list;
       for (let i = 0; i < sizes[pool]; i++) {
         const filter = c.createBiquadFilter();
         const env = c.createGain();
@@ -249,24 +255,16 @@ export class AudioEngine {
         pan.connect(pool === 'music' ? this.musicIn : pool === 'sfx' ? this.sfxGain : this.uiGain);
         env.connect(rev).connect(pool === 'music' ? this.revMusic : this.revSfx);
         if (pool === 'music') env.connect(dly).connect(this.delayIn);
-        this.voices.push({ pool, filter, env, pan, rev, dly, end: 0, srcs: [] });
+        list.push({ filter, env, pan, rev, dly, end: 0, rel: 0, prio: 0, srcs: [] });
       }
     }
   }
 
-  private take(pool: Pool, at: number): Voice | null {
-    let best: Voice | null = null;
-    for (const v of this.voices) {
-      if (v.pool !== pool) continue;
-      if (v.end <= at) return v;
-      if (!best || v.end < best.end) best = v;
-    }
-    return best;
-  }
-
-  private start1(p: Part, pool: Pool, at: number, gainMul: number, panAdd: number): void {
-    const v = this.take(pool, at);
-    if (!v) return;
+  private start1(p: Part, pool: Pool, at: number, gainMul: number, panAdd: number, prio: number): void {
+    const list = this.pools[pool];
+    const k = pickVoice(list, at, prio);
+    if (k < 0) return;                                 // every voice holds something more important: drop this part
+    const v = list[k];
     const c = this.ctx;
     let t0 = at;
     const g = v.env.gain;
@@ -287,6 +285,8 @@ export class AudioEngine {
     g.linearRampToValueAtTime(peak * p.s, t0 + p.a + p.hold + p.d);
     g.linearRampToValueAtTime(0, end);
     v.end = end + 0.02;
+    v.rel = t0 + tailFrom(p);
+    v.prio = prio;
 
     const f = v.filter;
     f.frequency.cancelScheduledValues(t0);

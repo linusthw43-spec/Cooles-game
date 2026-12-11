@@ -31,6 +31,8 @@ const COATS = [0.3, 0.22, 0.17, 0.17, 0.22, 0.3, 0.3, 0.29, 0.22, 0.27, 0.17, 0.
 const FLAG_LIGHT = 1, FLAG_WALK = 4, FLAG_HOLD = 8, FLAG_PENNANT = 2;
 const TICK = (p01: number): number => p01 * DAY_TICKS;
 const WAECHTER_TICKS: readonly number[] = [1560, 1760, 1960];   // three pulses from the fog every night
+const RING_KINDS = { ring: SK.ring, bow: SK.bow };
+const ABEND_CHRONIK = 'ende_abend';
 
 /** A sprite channel: forwards to its batch until the channel's own cap is reached. */
 class Channel implements SpriteSink {
@@ -100,8 +102,10 @@ export function createLifeLayer(rc: RenderContext): RenderLayer {
   const fireflies = new Float32Array(240 * 2);
   let fireflyCount = 0;
   let looks: ReadonlySet<string> = new Set();
-  let ambient = { chapter: 0, fuchs: false, dunkelstunde: false, flood: false, storm: false, anker: null as null | { x: number; z: number; w: number; d: number }, schleife: 0, ending: null as null | string, daemmer: true, echos: 0, morgenP: 0, nightWindow: false };
-  let abendNight = -1;
+  const ankerRect = { x: 0, z: 0, w: 0, d: 0 };
+  const ambient = { chapter: 0, fuchs: false, dunkelstunde: false, flood: false, storm: false, anker: null as null | typeof ankerRect, schleife: 0, ending: null as null | string, daemmer: true, echos: 0, morgenP: 0, nightWindow: false };
+  let abendNight = -1;                         // day whose night the Echos walk as light (Abend ending); -2 = none
+  let abendLive = false;                       // the ending was chosen while this layer was running
   const ignitions: { x: number; z: number; t: number }[] = [];
   let lastTickInDay = 0;
   let emitAcc = 0;
@@ -237,26 +241,37 @@ export function createLifeLayer(rc: RenderContext): RenderLayer {
     const ep = rc.epilogue();
     const anker = st.districts.anker?.state === 'open' ? view.content.districts.anker?.rect : undefined;
     const dk = view.q.light.dunkelstunde();
-    ambient = {
-      chapter: st.story.chapter,
-      fuchs: st.codex.andenken.includes('fuchs'),
-      dunkelstunde: dk.active,
-      flood: st.light.flood.active && view.q.light.flood().kind === 'flut',
-      storm: st.light.weather.today === 'sturm',
-      anker: anker ? { x: anker.x, z: anker.y, w: anker.w, d: anker.h } : null,
-      schleife: st.megaprojects.progress.mp_schleife?.stage ?? 0,
-      ending: st.story.ending,
-      daemmer: ep ? ep.daemmer : true,
-      echos: st.story.echos.length,
-      morgenP: dk.window && dk.active ? 1 - dk.remainingSec / Math.max(1, dk.window.lengthSec) : 0,
-      nightWindow: ep?.night === 'window',
-    };
-    // CONTRACT-GAP: GameState does not record the day the ending was chosen; the Echo walk takes the first night this layer sees it.
-    if (ambient.ending === 'abend' && abendNight < 0) {
-      const tid = view.clock.tickInDay;
-      abendNight = tid < PHASE_START.morgengrauen ? view.clock.day : view.clock.day + 1;
-    }
+    // refreshed in place once a second: no allocation in the steady state
+    ambient.chapter = st.story.chapter;
+    ambient.fuchs = st.codex.andenken.includes('fuchs');
+    ambient.dunkelstunde = dk.active;
+    ambient.flood = st.light.flood.active && view.q.light.flood().kind === 'flut';
+    ambient.storm = st.light.weather.today === 'sturm';
+    if (anker) { ankerRect.x = anker.x; ankerRect.z = anker.y; ankerRect.w = anker.w; ankerRect.d = anker.h; }
+    ambient.anker = anker ? ankerRect : null;
+    ambient.schleife = st.megaprojects.progress.mp_schleife?.stage ?? 0;
+    ambient.ending = st.story.ending;
+    ambient.daemmer = ep ? ep.daemmer : true;
+    ambient.echos = st.story.echos.length;
+    ambient.morgenP = dk.window && dk.active ? 1 - dk.remainingSec / Math.max(1, dk.window.lengthSec) : 0;
+    ambient.nightWindow = ep?.night === 'window';
+    if (ambient.ending === 'abend' && abendNight === -1) abendNight = abendNightOf();
     ambientAt = time;
+  }
+  /**
+   * The night of the Abend ending: the day of its chronicle entry (kept in the save), or the next night when it was
+   * chosen live after dawn. An ending whose entry has already left the chronicle lies far back: no walk.
+   */
+  function abendNightOf(): number {
+    // CONTRACT-GAP: GameState does not record the day the ending was chosen; the chronicle entry of the ending stands in.
+    const view = rc.game.view;
+    const chronik = view.state.story.chronik;
+    let day = -2;
+    for (let i = chronik.length - 1; i >= 0; i--) if (chronik[i].key === ABEND_CHRONIK) { day = chronik[i].day; break; }
+    if (abendLive && (day < 0 || day === view.clock.day)) {
+      day = view.clock.tickInDay < PHASE_START.morgengrauen ? view.clock.day : view.clock.day + 1;
+    }
+    return day;
   }
   function resetTraffic(): void {
     drones.reset();
@@ -602,6 +617,7 @@ export function createLifeLayer(rc: RenderContext): RenderLayer {
       rng = rc.rng('life');
       time = 0;
       abendNight = -1;
+      abendLive = false;
       ignitions.length = 0;
       convoys.reset();
       rings.clear();
@@ -625,7 +641,7 @@ export function createLifeLayer(rc: RenderContext): RenderLayer {
       if (t.startsWith('pickup/') || t === 'light/changed') pickupsDirty = true;
       if (t.startsWith('quelle/') || t === 'light/changed') quellenAt = -1e9;
       if (t.startsWith('light/') || t.startsWith('flood/') || t.startsWith('weather/') || t === 'story/ending' || t === 'codex/added' || t === 'story/chapter' || t === 'echo/found' || t === 'edict/changed') ambientAt = -1e9;
-      if (t === 'story/ending') abendNight = -1;
+      if (t === 'story/ending') { abendNight = -1; abendLive = true; }
       if (t === 'megaproject/stage') scanDirty = true;
       switch (ev.type) {
         case 'light/changed': {
@@ -763,7 +779,7 @@ export function createLifeLayer(rc: RenderContext): RenderLayer {
       drawZehrGlows(night01);
       sparks.draw(channels.sparks, visible);
       atmos.draw(channels.atmos, visible);
-      rings.draw(channels.rings, { ring: SK.ring, bow: SK.bow });
+      rings.draw(channels.rings, RING_KINDS);
       drawBeams(night01);
       for (const id of AGENT_MESHES) agents[id].commit();
       for (const s of sprites) s.commit();
@@ -779,8 +795,7 @@ export function createLifeLayer(rc: RenderContext): RenderLayer {
       mats.agent.dispose();
       mats.sprite.dispose();
       mats.beam.dispose();
-      rc.groups.life.clear();
-      rc.groups.fx.clear();
+      // the groups are shared with the other layers (render-buildings keeps its glow sprites in fx): only our meshes go
     },
   };
   let trafficKey = '';

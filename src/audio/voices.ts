@@ -78,3 +78,47 @@ export function voiceParts(n: NoteEvent, out: VoicePart[] = []): VoicePart[] {
   }
   return out;
 }
+
+/**
+ * How much a score voice matters when the pool is full: 2 the bed (drone, pad, sub line), 1 the melodic layers and the
+ * Daemmer cluster, 0 decoration. A note never steals a voice that matters more; it is dropped instead, so a struggling device
+ * plays a thinner score rather than a chopped one.
+ */
+export function voicePriority(voice: VoiceId): 0 | 1 | 2 {
+  switch (voice) {
+    case 'drone': case 'pad': case 'sub': return 2;
+    case 'cluster': case 'bell': case 'ensemble': case 'noct_frog': case 'noct_tide': case 'noct_wind': case 'pass': return 1;
+    default: return 0;
+  }
+}
+
+/** What the allocator needs to know about a pooled voice (context times in seconds). */
+export interface VoiceSlot { end: number; rel: number; prio: number }
+
+/**
+ * From when on a part counts as a tail that may be taken over (offset from its start): a sustained part once its
+ * release begins, a struck part (no sustain) half way through its decay.
+ */
+export function tailFrom(p: { a: number; hold: number; d: number; s: number; r: number }): number {
+  return p.s > 0 ? p.a + p.hold + p.d : p.a + p.hold + p.d * 0.5;
+}
+
+/**
+ * Picks the voice for a part starting at `at` with priority `prio`: a free voice; else the voice whose note is already
+ * in its release and ends first; else the least important sustained voice not above `prio`, the one ending first;
+ * else -1 (drop the part). Pure, so the policy is tested without WebAudio.
+ */
+export function pickVoice(slots: readonly VoiceSlot[], at: number, prio: number): number {
+  let tail = -1, held = -1;
+  for (let i = 0; i < slots.length; i++) {
+    const s = slots[i];
+    if (s.end <= at) return i;
+    if (s.rel <= at) {
+      if (tail < 0 || s.end < slots[tail].end) tail = i;
+    } else if (s.prio <= prio) {
+      const h = held >= 0 ? slots[held] : null;
+      if (!h || s.prio < h.prio || (s.prio === h.prio && s.end < h.end)) held = i;
+    }
+  }
+  return tail >= 0 ? tail : held;
+}

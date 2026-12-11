@@ -36,6 +36,8 @@ export interface ComposerContext {
 export interface NoteSink { note(t: number, dur: number, midi: number, vel: number, voice: VoiceId, pan: number, detune: number): void }
 
 export const BPM = 72;
+/** Scale steps of the plaza ensemble's arpeggio over one bar of eighths. */
+const KONZERT_ARP: readonly number[] = [0, 2, 4, 7, 4, 2, 4, 2];
 export const BEAT = 60 / BPM;
 export const BAR = BEAT * 4;
 export const LOOKAHEAD_SEC = 0.12;
@@ -196,7 +198,7 @@ export function composeTo(sink: NoteSink, seed: number, from: number, to: number
       const bar = Math.floor(k / 8);
       const root = chordRoot(s, bar, night);
       const step = k % 8;
-      const arp = [0, 2, 4, 7, 4, 2, 4, 2][step];
+      const arp = KONZERT_ARP[step];
       if (step % 2 === 1 && hash01(s, k, 91) < 0.35) return;
       let m = degreeMidi(root + arp, D3);
       if (m < 57) m += 12;

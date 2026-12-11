@@ -136,6 +136,11 @@ describe('street net and crowd', () => {
 
 function fakeContext(preset: 'low' | 'medium' | 'high', looks: EdictLook[] = []): RenderContext & { life: THREE.Group; fx: THREE.Group } {
   const sim = makeTestSim({ seed: 11 });
+  // the test world has no streets: lay a lit grid of them over the starting light, so the crowd really walks
+  const terrain = sim.derived.world.terrain, level = sim.derived.light.level, explored = sim.derived.light.explored;
+  for (let i = 0; i < terrain.length; i++) {
+    if (level[i] >= 1 && explored[i] === 1 && ((i % MAP_W) % 4 === 0 || Math.floor(i / MAP_W) % 4 === 0)) terrain[i] = Terrain.Street;
+  }
   const camera = new THREE.PerspectiveCamera(40, 412 / 915, 0.5, 600);
   camera.position.set(64, 60, 110); camera.lookAt(64, 0, 64); camera.updateMatrixWorld();
   const groups = { world: new THREE.Group(), buildings: new THREE.Group(), life: new THREE.Group(), fx: new THREE.Group(), overlay: new THREE.Group() };
@@ -169,6 +174,7 @@ describe('life layer', () => {
   for (const preset of PRESETS) {
     it(`${preset}: builds at most the life-fx column of meshes and runs day and night`, async () => {
       const rc = fakeContext(preset, ['wimpel', 'fackelspalier', 'laternenlauf', 'konzert', 'ausgabe', 'dunkelstunde']);
+      (rc.game.view.state.pop as { residents: number }).residents = 900;   // a full city: the crowd hits the preset cap
       const layer = createLifeLayer(rc);
       await layer.init();
       layer.rebuild();
@@ -184,6 +190,7 @@ describe('life layer', () => {
         }
       }
       for (const ev of [{ type: 'light/changed' }, { type: 'pickup/collected' }] as never[]) layer.onEvent(ev);
+      expect((rc.life.children[0] as THREE.Mesh<THREE.InstancedBufferGeometry>).geometry.instanceCount).toBeGreaterThan(0);
       layer.setQuality(QUALITY[preset === 'low' ? 'high' : 'low']);
       expect(allMeshes(rc.life) + allMeshes(rc.fx)).toBeLessThanOrEqual(LIFE_DRAW_CALLS[preset === 'low' ? 'high' : 'low']);
       layer.update({ dtMs: 33, alpha: 0, timeSec: t + 1, dayPhase01: 0.3, night01: 0 });
@@ -191,4 +198,45 @@ describe('life layer', () => {
       expect(allMeshes(rc.life) + allMeshes(rc.fx)).toBe(0);
     });
   }
+});
+
+describe('life layer: regressions', () => {
+  it('dispose removes only its own meshes from the shared groups', async () => {
+    const rc = fakeContext('medium');
+    const foreign = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial());
+    rc.fx.add(foreign);                                   // e.g. the glow sprites of render-buildings
+    const layer = createLifeLayer(rc);
+    await layer.init();
+    layer.rebuild();
+    layer.update({ dtMs: 33, alpha: 0, timeSec: 0.033, dayPhase01: 0.3, night01: 0 });
+    layer.dispose();
+    expect(rc.fx.children).toEqual([foreign]);
+    expect(allMeshes(rc.life)).toBe(0);
+  });
+
+  it('the Echos walk as light on the night of the Abend ending, read from the chronicle after a reload', async () => {
+    const lights = async (chronikDay: number, today: number): Promise<number> => {
+      const rc = fakeContext('medium');
+      const sim = rc.game.view;
+      const st = sim.state as unknown as { story: { ending: string | null; echos: unknown[]; chronik: { day: number; key: string }[] } };
+      st.story.ending = 'abend';
+      st.story.echos = Array.from({ length: 8 }, (_, i) => ({ k: 'echo', id: `e${i}` }));
+      st.story.chronik = [{ day: chronikDay, key: 'ende_abend' }];
+      const clock = { tick: today * 2400 + 1800, day: today, phase: 'nacht', tickInDay: 1800 };
+      (rc.game as { view: unknown }).view = new Proxy(sim, { get: (t, k) => (k === 'clock' ? clock : Reflect.get(t, k)) });
+      const layer = createLifeLayer(rc);
+      await layer.init();
+      layer.rebuild();
+      rc.uniforms.uNight.value = 1;
+      for (let f = 0; f < 120; f++) layer.update({ dtMs: 50, alpha: 0, timeSec: f * 0.05, dayPhase01: 0.75, night01: 1 });
+      const mesh = rc.life.children[0] as THREE.Mesh<THREE.InstancedBufferGeometry>;
+      const iC = mesh.geometry.getAttribute('iC') as THREE.InstancedBufferAttribute;
+      let n = 0;
+      for (let i = 0; i < mesh.geometry.instanceCount; i++) if ((iC.getW(i) & 1) === 1) n++;
+      layer.dispose();
+      return n;
+    };
+    expect(await lights(4, 4)).toBeGreaterThan(0);        // the night of the choice (also after a reload)
+    expect(await lights(4, 9)).toBe(0);                   // a later night: no second walk after loading the save
+  });
 });

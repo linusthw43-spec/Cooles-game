@@ -7,7 +7,9 @@ import { SFX_IDS, createAudio } from '../../src/audio';
 import { BAR, VOICE_IDS, UNPITCHED, chordRoot, compose, defaultContext, echoMotif, kiBlip, mixParams, placeMidi, tierOf } from '../../src/audio/composer';
 import type { ComposerContext, NoteEvent, VoiceId } from '../../src/audio/composer';
 import { busOf, envelopeAt, freqAt, partLength, sfxDuration, sfxParts } from '../../src/audio/sfx';
-import { voiceParts } from '../../src/audio/voices';
+import { pickVoice, tailFrom, voiceParts, voicePriority } from '../../src/audio/voices';
+import type { VoiceSlot } from '../../src/audio/voices';
+import { POOLS } from '../../src/audio/engine';
 import { checkFollowUp, nightOf, reactionOf } from '../../src/audio/mood';
 import { DIATONIC, NIGHT_CHAINS, isDiatonic } from '../../src/audio/theory';
 
@@ -174,6 +176,55 @@ describe('composer', () => {
     expect(nightOf(1380)).toBeCloseTo(0.5);
     expect(nightOf(1800)).toBe(1);
     expect(nightOf(2340)).toBeCloseTo(0.5);
+  });
+});
+
+/** Plays `notes` through a music pool of `size` voices with the engine's policy; counts parts cut before their release. */
+function playThroughPool(notes: NoteEvent[], size: number): { cut: Record<number, number>; dropped: Record<number, number>; parts: number } {
+  const parts: { at: number; rel: number; end: number; prio: number }[] = [];
+  for (const n of notes) {
+    const prio = voicePriority(n.voice);
+    for (const p of voiceParts(n)) { const at = n.t + p.t, end = at + partLength(p); parts.push({ at, rel: at + tailFrom(p), end, prio }); }
+  }
+  parts.sort((a, b) => a.at - b.at);
+  const slots: VoiceSlot[] = Array.from({ length: size }, () => ({ end: 0, rel: 0, prio: 0 }));
+  const cut: Record<number, number> = { 0: 0, 1: 0, 2: 0 }, dropped: Record<number, number> = { 0: 0, 1: 0, 2: 0 };
+  for (const p of parts) {
+    const k = pickVoice(slots, p.at, p.prio);
+    if (k < 0) { dropped[p.prio]++; continue; }
+    const s = slots[k];
+    if (s.end > p.at && s.rel > p.at) cut[s.prio]++;
+    s.end = p.end + 0.02; s.rel = p.rel; s.prio = p.prio;
+  }
+  return { cut, dropped, parts: parts.length };
+}
+
+describe('voice pools', () => {
+  it('never chop the bed: on the low budget decoration is dropped instead of cutting drone and pad', () => {
+    for (const tier of [1, 2, 3]) {
+      for (const extra of [{ density: 0.5 }, { density: 1, konzert: true, nocturne: 1 as const, green: 1, darkness: 0.5, maglev: true }]) {
+        const notes = compose(3, 0, tier, 1, ctxWith(extra), 240);
+        const low = playThroughPool(notes, POOLS[24].music);
+        expect(low.cut[2]).toBe(0);
+        expect(low.dropped[2]).toBe(0);
+        // the normal budget plays a plain city without cutting or dropping anything
+        if (!('konzert' in extra)) {
+          const normal = playThroughPool(notes, POOLS[48].music);
+          expect(normal.cut[0] + normal.cut[1] + normal.cut[2]).toBe(0);
+          expect(normal.dropped[0] + normal.dropped[1] + normal.dropped[2]).toBe(0);
+        }
+      }
+    }
+  });
+
+  it('pick a free voice, then a tail, then the least important held voice, else drop', () => {
+    const s = (end: number, rel: number, prio: number): VoiceSlot => ({ end, rel, prio });
+    expect(pickVoice([s(5, 4, 2), s(1, 0, 2)], 2, 0)).toBe(1);             // free
+    expect(pickVoice([s(9, 8, 0), s(6, 1, 2), s(5, 1, 2)], 2, 0)).toBe(2);  // tails first, the earliest end
+    expect(pickVoice([s(9, 8, 2), s(7, 6, 1), s(8, 6, 0)], 2, 1)).toBe(2);  // least important held voice
+    expect(pickVoice([s(9, 8, 2), s(7, 6, 2)], 2, 1)).toBe(-1);             // only more important notes sound: drop
+    expect(POOLS[48].music + POOLS[48].sfx + POOLS[48].ui).toBe(48);
+    expect(POOLS[24].music + POOLS[24].sfx + POOLS[24].ui).toBe(24);
   });
 });
 
