@@ -59,8 +59,8 @@ export function registerEvents(ui: UiPort): void {
       setArt(ev.illustration, ev.event + ':' + id);
       const left = exp ? exp.undecided : 1;
       head.replaceChildren(kicker(ev.via), h('h2.scr-card__title', null, ev.title),
-        ev.manual ? h('div.scr-ev__personal', null, Icon('s-star', 14), h('span', null, t('scr.event.personal'))) : null,
-        left > 1 ? h('div.scr-ev__count', null, t('scr.event.left', { n: left })) : null);
+        ev.manual ? h('div.scr-ev__personal', null, Icon('s-star', 14), h('span', null, t('scr.event.personal'))) : '',
+        left > 1 ? h('div.scr-ev__count', null, t('scr.event.left', { n: left })) : '');
       const intro = reduced() ? h('p.k-type', null, ev.intro) : Typewriter(sc, ev.intro, { cps: 55, blip: true });
       intro.classList.add('scr-ev__text');
       const pools = exp ? h('div.scr-ev__pools', null, Icon('s-lamp', 16), h('span', null, t('scr.event.pools', { licht: exp.exp.licht, proviant: exp.exp.proviant }))) : null;

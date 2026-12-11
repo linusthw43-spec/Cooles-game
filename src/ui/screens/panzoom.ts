@@ -14,6 +14,7 @@ export interface PanZoom {
   dragged(): boolean;
 }
 
+// CONTRACT-GAP: kit PanZoomSurface cannot be centred on a point or read back, so screens keep their own pan/zoom surface.
 export function panZoom(s: Scope, content: HTMLElement, o: { width: number; height: number; minScale: number; maxScale: number; cls?: string }): PanZoom {
   const el = h('div.scr-pz', { class: o.cls ?? '' }, content);
   content.classList.add('scr-pz__content');
@@ -28,9 +29,14 @@ export function panZoom(s: Scope, content: HTMLElement, o: { width: number; heig
   const apply = (): void => {
     view.k = Math.max(o.minScale, Math.min(o.maxScale, view.k));
     const { w, h: hh } = size();
-    // keep at least half the view filled with content
-    view.x = Math.min(w * 0.5, Math.max(w * 0.5 - o.width * view.k, view.x));
-    view.y = Math.min(hh * 0.5, Math.max(hh * 0.5 - o.height * view.k, view.y));
+    // content larger than the view keeps its edges inside a small margin; smaller content is centred
+    const clamp = (pos: number, view_: number, size_: number): number => {
+      const m = 24;
+      if (size_ + 2 * m <= view_) return (view_ - size_) / 2;
+      return Math.min(m, Math.max(view_ - size_ - m, pos));
+    };
+    view.x = clamp(view.x, w, o.width * view.k);
+    view.y = clamp(view.y, hh, o.height * view.k);
     content.style.transform = `translate(${view.x.toFixed(1)}px, ${view.y.toFixed(1)}px) scale(${view.k.toFixed(4)})`;
     content.style.setProperty('--inv', (1 / view.k).toFixed(4));
   };

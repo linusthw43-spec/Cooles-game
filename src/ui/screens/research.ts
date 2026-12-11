@@ -5,7 +5,7 @@ import { Button, Icon, Meter, Scope, h, keyedList, onTap } from '../kit';
 import type { UiPort } from '../kit';
 import { RESEARCH_CELL, blockedByReserve, datenkernLine, researchLayout, stringParam } from './model';
 import { panZoom } from './panzoom';
-import { frame, pill, run } from './shared';
+import { frame, pill, run, slot } from './shared';
 
 export function registerResearch(ui: UiPort): void {
   const { game } = ui.deps;
@@ -61,7 +61,7 @@ export function registerResearch(ui: UiPort): void {
           meta.replaceChildren(
             r.state === 'done' ? Icon('check', 14) : r.state === 'locked' || r.state === 'hidden' ? Icon('lock', 14) : Icon('res.wissen', 14),
             h('span', null, r.state === 'done' ? t('scr.research.state.done') : fmtNum(r.cost)),
-            d.datenkerne && r.state !== 'done' ? h('span.scr-rn__dk', null, Icon('res.datenkerne', 14), String(d.datenkerne)) : null);
+            d.datenkerne && r.state !== 'done' ? h('span.scr-rn__dk', null, Icon('res.datenkerne', 14), String(d.datenkerne)) : '');
           for (const p of svg.querySelectorAll<SVGPathElement>(`path[data-to="${n.id}"]`)) p.dataset.state = r.state;
         });
         return b;
@@ -102,11 +102,13 @@ export function registerResearch(ui: UiPort): void {
 
       // ---- detail of the selected node
       const detail = h('div.scr-rd');
+      const freshDetail = slot(s);
       s.bind(() => {
         if (!selected || !byId.has(selected)) return '';
         const r = q().economy.research(selected);
         return `${selected}|${r.state}|${r.level}|${r.missing.join(',')}|${JSON.stringify(q().economy.datenkerne())}|${q().economy.researchQueue().queue.length}|${game.can({ type: 'research/enqueue', id: selected }).ok ? 1 : 0}`;
       }, (key) => {
+        const ds = freshDetail();
         detail.replaceChildren();
         detail.hidden = key === '';
         if (!key || !selected) return;
@@ -137,9 +139,9 @@ export function registerResearch(ui: UiPort): void {
         if (r.missing.length) detail.append(h('p.scr-rd__missing', null, t('scr.research.missing', { list: r.missing.map((m) => t('research.' + m + '.name')).join(', ') })));
         const allowed = game.can({ type: 'research/enqueue', id });
         if (r.state === 'queued' || r.state === 'active') {
-          detail.append(Button(s, { label: t('scr.research.dequeue'), icon: 'minus', kind: 'ghost', anchor: 'research.dequeue', onTap: () => { run(ui, { type: 'research/dequeue', id }); } }));
+          detail.append(Button(ds, { label: t('scr.research.dequeue'), icon: 'minus', kind: 'ghost', anchor: 'research.dequeue', onTap: () => { run(ui, { type: 'research/dequeue', id }); } }));
         } else if (r.state === 'available' || (d.repeatable && r.state !== 'locked' && r.state !== 'hidden')) {
-          detail.append(Button(s, { label: t('scr.research.enqueue'), icon: 'plus', kind: 'primary', anchor: 'research.enqueue', disabled: () => !game.can({ type: 'research/enqueue', id }).ok, onTap: () => { run(ui, { type: 'research/enqueue', id }); } }));
+          detail.append(Button(ds, { label: t('scr.research.enqueue'), icon: 'plus', kind: 'primary', anchor: 'research.enqueue', disabled: () => !game.can({ type: 'research/enqueue', id }).ok, onTap: () => { run(ui, { type: 'research/enqueue', id }); } }));
           if (!allowed.ok) detail.append(h('p.scr-reason', null, t('reason.' + allowed.reason)));
         }
       });

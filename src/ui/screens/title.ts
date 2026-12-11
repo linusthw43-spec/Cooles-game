@@ -5,7 +5,7 @@ import { t } from '../../core/strings';
 import { Button, Icon, Scope, h, onTap } from '../kit';
 import type { UiPort } from '../kit';
 import { leuchtschrift } from './leuchtschrift';
-import { bookmarkLabel } from './model';
+import { CREDIT_ROWS, bookmarkLabel } from './model';
 import { card, confirmButton, frame, paragraphs, segmented } from './shared';
 
 export function registerTitle(ui: UiPort): void {
@@ -88,7 +88,7 @@ export function registerTitle(ui: UiPort): void {
       const body = h('div.scr-credits', null,
         leuchtschrift('Afterlight', { height: 22, maxChars: 12, cls: 'scr-credits__logo', label: t('app.name') }),
         ...paragraphs(t('scr.credits.body'), 'scr-credits__p'),
-        h('dl.scr-credits__list', null, ['made', 'art', 'sound', 'text', 'thanks'].map((k) => [h('dt', null, t('scr.credits.' + k)), h('dd', null, t('scr.credits.' + k + '.v'))])),
+        h('dl.scr-credits__list', null, CREDIT_ROWS.map((k) => [h('dt', null, t('scr.credits.' + k)), h('dd', null, t('scr.credits.' + k + '.v'))])),
         h('p.scr-credits__last', null, t('scr.credits.last')));
       return { el: frame(ui, s, { id: 'credits', title: t('scr.credits.title') }, body), scope: s };
     },

@@ -133,3 +133,9 @@ export function pill(icon: string, text: string, tone: 'amber' | 'cyan' | 'viole
 export function tt(ui: UiPort, key: string, params?: Record<string, string | number>): string {
   return t(key, { ...ui.deps.game.view.q.narrative.tokens(), ...params });
 }
+
+/** A replaceable child scope: each call disposes the previous one, so content rebuilt inside a binding never leaks bindings. */
+export function slot(s: Scope): () => Scope {
+  let c: Scope | null = null;
+  return () => { c?.dispose(); c = s.child(); return c; };
+}

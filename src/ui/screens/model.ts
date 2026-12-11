@@ -2,13 +2,22 @@
 import { ENDING_IDS, EXP_POLICIES, RESEARCH_BRANCHES, RESOURCES, SKILL_IDS, SPECIALIST_IDS } from '../../core/ids';
 import type { BookmarkId } from '../../core/ports';
 import type { EndingId, ExpPolicy, NodeId, ResearchBranch, ResearchId, ResourceId, SkillId, SpecialistId, UiScreenId } from '../../core/ids';
+import { EDICT_LOOKS } from '../../core/content';
 import type { NodeKind, ResearchDef, SpecialistDef } from '../../core/content';
 import type { EchoRef, Expedition } from '../../core/state';
 import type { OfflineSummary } from '../../core/sim';
+import { CODEX_CATEGORIES } from '../../core/types';
 import type { Bundle, Effect, MemberStatus } from '../../core/types';
 import { fmtNum, t } from '../../core/strings';
 
 // ------------------------------------------------------------------------------------------------ parameters (13.5)
+
+/** Screen ids registered by this module (ARCHITECTURE 13.5). */
+export const SCREEN_IDS = [
+  'title', 'newgame', 'credits', 'expeditions', 'team', 'event', 'report', 'research', 'wachbuch', 'echo', 'specialists', 'stadt', 'trade',
+  'settings', 'photo', 'chapter', 'offline', 'assembly', 'ending', 'legacy',
+] as const;
+
 
 export const WACHBUCH_TABS = ['echos', 'stimmen', 'orte', 'fundstuecke', 'sternbilder', 'andenken', 'chronik', 'erfolge'] as const;
 export type WachbuchTab = (typeof WACHBUCH_TABS)[number];
@@ -143,6 +152,7 @@ function signed(n: number): string {
 }
 
 /** Names of blueprints come from the research node that needs them (content keeps no blueprint names). */
+// CONTRACT-GAP: content keeps no blueprint names; the name comes from the research node that needs the blueprint.
 export function blueprintName(id: string, research: readonly Pick<ResearchDef, 'id' | 'blueprint'>[]): string {
   const node = research.find((r) => r.blueprint === id);
   if (node) return t('scr.fx.blueprint', { name: t('research.' + node.id + '.name') });
@@ -268,6 +278,31 @@ export function visibleWachbuchTabs(counts: Partial<Record<WachbuchTab, number>>
   return WACHBUCH_TABS.filter((tab) => always.includes(tab) || (counts[tab] ?? 0) > 0);
 }
 
+/** Collected Echos per thread of the authored arc (the length of each Lichterkette). */
+export function echoCounts(threads: readonly string[]): Partial<Record<EchoGroupKey, number>> {
+  const out: Partial<Record<EchoGroupKey, number>> = {};
+  for (const th of threads) out[th as EchoGroupKey] = (out[th as EchoGroupKey] ?? 0) + 1;
+  return out;
+}
+
+/** Every collectible of a codex category in content order, marked found or not (unknown ones are shown as »?«). */
+export function codexEntries(all: readonly string[], found: readonly string[]): { id: string; found: boolean }[] {
+  const have = new Set(found);
+  const out = all.map((id) => ({ id, found: have.has(id) }));
+  for (const id of found) if (!all.includes(id)) out.push({ id, found: true });   // carried over from an older Wache
+  return out;
+}
+
+export const ACH_GROUPS = ['baumeister', 'lichtwart', 'entdecker', 'chronist', 'gemeinschaft'] as const;
+/** Achievements in the five groups of 16.2, done first inside each group, content order otherwise. */
+export function achievementGroups(defs: readonly { id: string; group: (typeof ACH_GROUPS)[number] }[], done: (id: string) => boolean): { group: (typeof ACH_GROUPS)[number]; done: number; items: { id: string; done: boolean }[] }[] {
+  return ACH_GROUPS.map((group) => {
+    const items = defs.filter((d) => d.group === group).map((d, i) => ({ id: d.id, done: done(d.id), i }));
+    items.sort((a, b) => Number(b.done) - Number(a.done) || a.i - b.i);
+    return { group, done: items.filter((x) => x.done).length, items: items.map(({ id, done: d }) => ({ id, done: d })) };
+  }).filter((g) => g.items.length > 0);
+}
+
 // ------------------------------------------------------------------------------------------------ specialists
 
 /** Fährte progress 0..3 as filled steps. */
@@ -280,6 +315,24 @@ export function xpShare(xp: number, xpNext: number): number {
 }
 export const SPECIALIST_ORDER: readonly SpecialistId[] = SPECIALIST_IDS;
 export const SKILL_ORDER: readonly SkillId[] = SKILL_IDS;
+
+/** Five pips for a skill of 0..5. */
+export function skillPips(n: number): boolean[] {
+  return [0, 1, 2, 3, 4].map((i) => i < Math.round(n));
+}
+
+// ------------------------------------------------------------------------------------------------ Stadt, trade
+
+/** A breakdown (Zuversicht parts, Leuchtkraft parts) without zero rows, largest effect first, so every number explains itself. */
+export function breakdownRows(parts: readonly { key: string; value: number }[]): { key: string; value: number }[] {
+  return parts.filter((p) => Math.abs(p.value) >= 0.05).map((p, i) => ({ ...p, i })).sort((a, b) => Math.abs(b.value) - Math.abs(a.value) || a.i - b.i).map(({ key, value }) => ({ key, value }));
+}
+
+/** The largest amount of a good that can be traded now: the stock and the remaining day volume (in Schrott-Äquivalent) both cap it. */
+export function maxTradeAmount(stock: number, volumeLeftSe: number, sePerUnit: number): number {
+  if (sePerUnit <= 0) return 0;
+  return Math.max(0, Math.floor(Math.min(stock, volumeLeftSe / sePerUnit) + 1e-9));
+}
 
 // ------------------------------------------------------------------------------------------------ Versammlung, endings, legacy
 
@@ -298,6 +351,17 @@ export function moodShares(mood: Partial<Record<EndingId, number>>): Record<Endi
   return out;
 }
 
+/** The text keys of an ending sequence in order ('ending.<id>.text.<1..>'), as far as they exist. */
+export function endingLines(id: EndingId, exists: (key: string) => boolean): string[] {
+  const out: string[] = [];
+  for (let i = 1; i <= 20; i++) {
+    const key = 'ending.' + id + '.text.' + i;
+    if (!exists(key)) break;
+    out.push(key);
+  }
+  return out;
+}
+
 /** Legacy selection: perks cost points, Eide multiply the points the next Wache will earn. */
 export function legacyBudget(points: number, perks: readonly { id: string; cost: number }[], chosen: readonly string[]): { spent: number; left: number; ok: boolean } {
   const spent = perks.filter((p) => chosen.includes(p.id)).reduce((s, p) => s + p.cost, 0);
@@ -306,9 +370,13 @@ export function legacyBudget(points: number, perks: readonly { id: string; cost:
 export function eideMultiplier(eide: readonly { id: string; pointsMul: number }[], chosen: readonly string[]): number {
   return eide.filter((e) => chosen.includes(e.id)).reduce((m, e) => m * e.pointsMul, 1);
 }
+export const LEGACY_KEEPS = ['wachbuch', 'sternbilder', 'enden', 'echos'] as const;
+
 export function toggleIn(list: readonly string[], id: string): string[] {
   return list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
 }
+
+export const CREDIT_ROWS = ['made', 'art', 'sound', 'text', 'tech', 'thanks'] as const;
 
 export function bookmarkLabel(b: { id: BookmarkId; chapter: number }): string {
   return b.id === 'vorabend' ? t('scr.title.bookmark.vorabend') : t('scr.title.bookmark.kapitel', { n: b.chapter });
@@ -368,13 +436,13 @@ export function cleanSaveText(text: string): string {
 
 /** The reason text of a failed import (host error codes: parse, crc, version, …). */
 export function importErrorKey(error: string | undefined): string {
-  const known = ['parse', 'crc', 'version', 'empty'];
+  const known = ['parse', 'crc', 'newer', 'app', 'empty'];
   return 'scr.settings.import.error.' + (error && known.includes(error) ? error : 'other');
 }
 
 /** File name of a photo: afterlight-<stadt>-tag<n>.png, ASCII only. */
 export function photoName(city: string, day: number): string {
-  const slug = city.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  const slug = city.toLowerCase().replace(/\u00e4/g, 'ae').replace(/\u00f6/g, 'oe').replace(/\u00fc/g, 'ue').replace(/\u00df/g, 'ss').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
   return `afterlight-${slug || 'stadt'}-tag${Math.max(0, Math.floor(day))}.png`;
 }
 
@@ -383,7 +451,7 @@ export function photoName(city: string, day: number): string {
 /** Every `scr.*` key that the screens build from ids at run time (the test checks each one against the table). */
 export function dynamicScreenKeys(): string[] {
   const keys: string[] = [];
-  for (const s of SKILL_IDS) keys.push('scr.skill.' + s, 'scr.skill.' + s + '.short');
+  for (const s of SKILL_IDS) keys.push('scr.skill.' + s);
   for (const p of EXP_POLICIES) keys.push('scr.policy.' + p, 'scr.policy.' + p + '.desc');
   for (const s of SUPPLIES) keys.push('scr.supply.' + s, 'scr.supply.' + s + '.sub');
   for (const k of TALENTS) keys.push('scr.talent.' + k);
@@ -394,17 +462,26 @@ export function dynamicScreenKeys(): string[] {
   for (const p of ['outbound', 'radio', 'inbound', 'report', 'haul'] as const) keys.push('scr.exp.phase.' + p);
   for (const r of ['niedrig', 'mittel', 'hoch']) keys.push('scr.team.risk.' + r);
   for (const d of ['leicht', 'mittel', 'schwer']) keys.push('scr.event.difficulty.' + d);
-  for (const tab of WACHBUCH_TABS) keys.push('scr.wachbuch.tab.' + tab, 'scr.wachbuch.empty.' + tab);
+  for (const tab of WACHBUCH_TABS) keys.push('scr.wachbuch.tab.' + tab);
+  for (const e of ['echos', 'fundstuecke', 'sternbilder', 'andenken', 'chronik']) keys.push('scr.wachbuch.empty.' + e);
+  for (const k of ['music', 'sfx']) keys.push('scr.settings.' + k);
   for (const tab of STADT_TABS) keys.push('scr.stadt.tab.' + tab);
   for (const s of ['hidden', 'locked', 'available', 'queued', 'active', 'done']) keys.push('scr.research.state.' + s);
   for (const e of ENDING_IDS) keys.push('scr.ending.rules.' + e);
   for (const q of QUALITY_OPTIONS) keys.push('scr.settings.quality.' + q);
   for (const m of PLACEMENT_MODES) keys.push('scr.settings.placement.' + m, 'scr.settings.placement.' + m + '.desc');
   for (const n of ['report', 'collect', 'research', 'build'] as const) keys.push('scr.offline.next.' + n);
-  for (const e of ['parse', 'crc', 'version', 'empty', 'other']) keys.push('scr.settings.import.error.' + e);
+  for (const e of ['parse', 'crc', 'newer', 'app', 'empty', 'other']) keys.push('scr.settings.import.error.' + e);
   for (const g of ['baumeister', 'lichtwart', 'entdecker', 'chronist', 'gemeinschaft']) keys.push('scr.wachbuch.ach.' + g);
   for (const k of ['ok', 'warn']) keys.push('scr.trade.volume.' + k);
   for (const k of ['erlass', 'brauch']) keys.push('scr.stadt.edict.kind.' + k);
+  for (const k of CREDIT_ROWS) keys.push('scr.credits.' + k, 'scr.credits.' + k + '.v');
+  for (const d of ['gelassen', 'standard', 'fordernd']) keys.push('scr.newgame.diff.' + d);
+  for (const b of ['rueckzug', 'normal', 'aufbruch']) keys.push('scr.stadt.band.' + b);
+  for (const l of EDICT_LOOKS) keys.push('scr.stadt.look.' + l);
+  for (const c of CODEX_CATEGORIES) keys.push('scr.wachbuch.cat.' + c);
+  for (const k of LEGACY_KEEPS) keys.push('scr.legacy.keep.' + k);
+  for (const f of FPS_OPTIONS) keys.push('scr.settings.fps.' + f);
   for (const c of ['lichtecho', 'schrift', 'aufzeichnung', 'splitter']) keys.push('scr.wachbuch.carrier.' + c);
   return keys;
 }

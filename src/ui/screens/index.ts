@@ -1,31 +1,30 @@
-// Screens entry (ARCHITECTURE 15.5). Foundation stub with the final signature: the title over the attract city.
-// Owner: ui-screens registers every other screen of 13.5 here.
+// Screens entry (ARCHITECTURE 13.5, 15.5): registers every full-screen, sheet and modal screen owned by ui-screens,
+// the screen icons and the generated speaker portraits.
 import './screens.css';
-import { t } from '../../core/strings';
-import { Button, Scope, h } from '../kit';
+import { registerIcons, registerPortraits } from '../kit';
 import type { UiPort } from '../kit';
+import { registerEvents } from './event';
+import { registerExpeditions } from './expeditions';
+import { SCREEN_ICONS } from './icons';
+import { portrait } from './portraits';
+import { registerResearch } from './research';
+import { registerSettings } from './settings';
+import { registerSpecialists } from './specialists';
+import { registerStadt } from './stadt';
+import { registerStory } from './story';
+import { registerTitle } from './title';
+import { registerWachbuch } from './wachbuch';
 
 export function registerScreens(ui: UiPort): void {
-  const { game, audio } = ui.deps;
-  ui.register({
-    id: 'title', layer: 'full',
-    create() {
-      const scope = new Scope();
-      audio.setScene('title');
-      scope.add(() => audio.setScene('game'));
-      const actions = h('div.scr-title__actions', null,
-        game.hasSave('main') ? Button(scope, { label: t('scr.title.continue'), kind: 'primary', anchor: 'title.continue', onTap: () => { audio.unlock(); game.continueGame('main'); } }) : null,
-        Button(scope, {
-          label: t('scr.title.new'), kind: game.hasSave('main') ? 'ghost' : 'primary', anchor: 'title.new',
-          onTap: () => { audio.unlock(); game.newGame({ title: 'lichtwart', difficulty: 'standard' }); },
-        }),
-      );
-      const el = h('div.scr-title', null,
-        h('div.scr-title__logo', null, 'AFTERLIGHT'),
-        h('div.scr-title__tag', null, t('scr.title.tagline')),
-        actions,
-        h('div.scr-title__note', null, t('scr.title.sandbox')));
-      return { el, scope, onBack: () => true };                  // the title cannot be dismissed with back
-    },
-  });
+  registerIcons(SCREEN_ICONS);
+  registerPortraits(portrait);
+  registerTitle(ui);
+  registerExpeditions(ui);
+  registerEvents(ui);
+  registerResearch(ui);
+  registerWachbuch(ui);
+  registerSpecialists(ui);
+  registerStadt(ui);
+  registerSettings(ui);
+  registerStory(ui);
 }

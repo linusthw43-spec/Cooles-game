@@ -11,7 +11,7 @@ import {
 } from './model';
 import type { NodeState, Supply } from './model';
 import { panZoom } from './panzoom';
-import { confirmButton, frame, fxChips, pill, reasonText, run, section, segmented } from './shared';
+import { confirmButton, frame, fxChips, pill, reasonText, run, section, segmented, slot } from './shared';
 
 const KIND_ICON: Record<string, string> = {
   ruinenfeld: 's-box', depot: 's-box', signal: 's-radio', archiv: 's-scroll', werk: 's-gear', daemmerknoten: 's-eye', tor: 's-route', kurios: 's-star', splitter: 's-shard',
@@ -109,11 +109,13 @@ export function registerExpeditions(ui: UiPort): void {
 
       // ---- selected place
       const info = h('div.scr-exp__info');
+      const freshInfo = slot(s);
       s.bind(() => {
         if (!selected) return '';
         const n = q().narrative.nodes().find((x) => x.def.id === selected);
         return n ? `${n.def.id}:${n.state}:${q().narrative.teams().used}` : '';
       }, (key) => {
+        const is = freshInfo();
         info.replaceChildren();
         info.hidden = key === '';
         if (!key || !selected) return;
@@ -130,24 +132,26 @@ export function registerExpeditions(ui: UiPort): void {
         const close = h('button.k-btn.k-btn--ghost.scr-exp__infoclose', { type: 'button', 'aria-label': t('btn.close') }, Icon('close', 20));
         onTap(close, () => { selected = null; s.refresh(); }, { sfx: 'ui.close' });
         let action: HTMLElement | null = null;
-        if (n.state === 'available') action = Button(s, { label: t('scr.exp.plan'), icon: 's-route', kind: 'primary', anchor: 'exp.plan', onTap: () => ui.open('team', { node: def.id }) });
-        else if (n.state === 'cleared' && def.streifzug) action = Button(s, { label: t('scr.exp.foray', { time: fmtDuration(def.streifzug.durationMin * 60) }), icon: 's-route', anchor: 'exp.plan', onTap: () => ui.open('team', { node: def.id }) });
+        if (n.state === 'available') action = Button(is, { label: t('scr.exp.plan'), icon: 's-route', kind: 'primary', anchor: 'exp.plan', onTap: () => ui.open('team', { node: def.id }) });
+        else if (n.state === 'cleared' && def.streifzug) action = Button(is, { label: t('scr.exp.foray', { time: fmtDuration(def.streifzug.durationMin * 60) }), icon: 's-route', anchor: 'exp.plan', onTap: () => ui.open('team', { node: def.id }) });
         const status = n.state === 'active' ? t('scr.exp.status.active') : n.state === 'visible' ? t('scr.exp.status.visible') : n.state === 'cleared' && !def.streifzug ? t('scr.exp.status.done') : '';
         info.append(
           h('div.scr-exp__infohead', null, h('div', null, h('h3.scr-exp__name', null, n.state === 'visible' ? t('scr.exp.unknown') : n.name), lines), close),
-          n.state !== 'visible' && has(descKey) ? h('p.scr-exp__desc', null, t(descKey)) : null,
-          status ? h('p.scr-exp__status', null, status) : null,
-          action);
+          n.state !== 'visible' && has(descKey) ? h('p.scr-exp__desc', null, t(descKey)) : '',
+          status ? h('p.scr-exp__status', null, status) : '',
+          action ?? '');
       });
 
       // ---- catch-up offer (Aufholhilfe)
       const help = h('div.scr-exp__help');
+      const freshHelp = slot(s);
       s.bind(() => { const c = q().narrative.catchUp(); return c ? c.node + ':' + c.good : ''; }, (k) => {
+        const hs = freshHelp();
         help.replaceChildren();
         help.hidden = k === '';
         const c = q().narrative.catchUp();
         if (!c) return;
-        const show = Button(s, { label: t('btn.show'), kind: 'ghost', onTap: () => { selected = c.node; const d = q().narrative.nodes().find((x) => x.def.id === c.node); if (d) pz.focus(d.def.pos[0], d.def.pos[1], Math.max(pz.scale(), 0.8), true); s.refresh(); } });
+        const show = Button(hs, { label: t('btn.show'), kind: 'ghost', onTap: () => { selected = c.node; const d = q().narrative.nodes().find((x) => x.def.id === c.node); if (d) pz.focus(d.def.pos[0], d.def.pos[1], Math.max(pz.scale(), 0.8), true); s.refresh(); } });
         help.append(Portrait('ki', 40), h('p', null, t('scr.exp.catchUp', { KI: q().narrative.kiName(), node: nodeTitle(ui, c.node), good: t('res.' + c.good + '.name') })), show);
       });
 
