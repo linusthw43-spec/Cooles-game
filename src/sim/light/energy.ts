@@ -286,6 +286,17 @@ export function measure(ctx: SimContext, rt: Runtime, dyn: Dyn, write: boolean):
   };
 }
 
+/** Refreshes the `draw` column of derived.light.source from the modes of the last recompute (roots draw nothing). */
+export function writeDraws(ctx: SimContext, rt: Runtime): void {
+  const table = ctx.derived.light.source;
+  const P = pressureTable(ctx, floodPressureOn(ctx));
+  const nPhi = nightPhi(ctx, false);
+  for (const s of rt.sources) {
+    const e = table.get(s.id);
+    if (e) e.draw = s.root ? 0 : fullDraw(ctx, s, ctx.phase, P, nPhi) * modeFactor(ctx, s.mode);
+  }
+}
+
 /** Light demand of a night with nominal modes and the night mode applied. */
 function nightLoad(ctx: SimContext, rt: Runtime, coming: boolean): number {
   const P = pressureTable(ctx, floodTonight(ctx, 0));
@@ -294,7 +305,7 @@ function nightLoad(ctx: SimContext, rt: Runtime, coming: boolean): number {
   const dim = ctx.balance.dimFactor;
   let sum = 0;
   for (const s of rt.sources) {
-    if (s.root || s.paused || s.nominalDepth < 0) continue;
+    if (s.root || !s.nightLit) continue;
     const dimmed = !s.guarded && s.baseDraw > EPS && s.nominalDepth >= depth;
     sum += fullDraw(ctx, s, 'nacht', P, nPhi) * (dimmed ? dim : 1);
   }
@@ -483,7 +494,7 @@ export function forecastNight(ctx: SimContext, rt: Runtime, dyn: Dyn, delta: For
     const drawOf = (s: Src): number => fullDraw(ctx, s, seg.phase, P, nPhi) * (night && !s.guarded && s.nominalDepth >= nightDepth ? dim : 1);
     let light = 0;
     for (const s of rt.sources) {
-      if (s.root || s.paused || s.nominalDepth < 0) continue;
+      if (s.root || !(night ? s.nightLit : !s.paused && s.nominalDepth >= 0)) continue;
       light += drawOf(s);
     }
     if (delta && delta.draw > 0) {
@@ -518,7 +529,7 @@ export function forecastNight(ctx: SimContext, rt: Runtime, dyn: Dyn, delta: For
   const reached: Src[] = [];
   if (worst > EPS && worstDraw) {
     let need = worst;
-    for (const s of rt.orderU) need -= worstDraw(s);
+    for (const s of rt.orderU) if (s.nightLit) need -= worstDraw(s);
     if (need > EPS) {
       for (const s of rt.orderG) {
         reached.push(s);

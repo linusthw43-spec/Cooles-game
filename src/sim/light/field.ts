@@ -1,7 +1,8 @@
 // The integer light field and the network (ARCHITECTURE 12.2, GAME_DESIGN 6.1-6.3).
 // Every recompute is a full one (well under the 4 ms budget), so "full" and "incremental" results cannot differ.
 import { DISTRICTS, EPS, MAP_W, centerCell, footprintRect, forEachCellInRadius, forEachCellInRect, idx, rectCenter } from '../../core';
-import type { DistrictId, FixedSite, QuelleState, SimContext, SourceMode, StatScope } from '../../core';
+import type { CellRect, DistrictId, FixedSite, QuelleState, SimContext, SourceMode, StatScope } from '../../core';
+import { writeDraws } from './energy';
 import { CELLS, ROOT_TYPES, dunkelstundeActive, ext, hasDaemmer, isBuilt, lightSpecOf, nightModeDepth, runtimeOf } from './runtime';
 import type { Runtime, Src } from './runtime';
 
@@ -36,10 +37,12 @@ export function radiusOf(k: number, bonus: number): number {
   return k > 0 ? Math.max(0, k + bonus) : 0;
 }
 
-function slotNeighbourCells(ctx: SimContext, siteId: string | undefined): number[] | null {
-  if (!siteId) return null;
+/** Cells of the wabenslot sites sharing an edge (in the slot grid) with the given site; by id, or by the rect a placement would cover exactly. */
+export function slotNeighbourCells(ctx: SimContext, siteId: string | undefined, rect?: CellRect): number[] | null {
+  if (!siteId && !rect) return null;
   const sites = ctx.derived.world.sites;
-  const own = sites.find((s) => s.id === siteId && s.kind === 'wabenslot' && s.slot);
+  const own = sites.find((s) => s.kind === 'wabenslot' && s.slot
+    && (siteId ? s.id === siteId : !!rect && s.rect.x === rect.x && s.rect.y === rect.y && s.rect.w === rect.w && s.rect.h === rect.h));
   if (!own || !own.slot) return null;
   const cells: number[] = [];
   for (const s of sites as FixedSite[]) {
@@ -69,7 +72,7 @@ function collectSources(ctx: SimContext, rt: Runtime): void {
       rCore: radiusOf(spec.core, bonus), rBright: radiusOf(spec.bright, bonus), rDim: radiusOf(spec.dim, bonus),
       baseDraw: root ? 0 : Math.max(0, ctx.stat('lightDraw', spec.draw, scope)),
       slotCells: spec.slotBoost ? slotNeighbourCells(ctx, b.site) : null,
-      guarded: false, nominalDepth: -1, mode: 'getrennt', depth: -1,
+      guarded: false, nominalDepth: -1, nightLit: false, mode: 'getrennt', depth: -1,
     });
   }
   list.sort((a, b) => a.id - b.id);
@@ -244,6 +247,29 @@ function assignModes(ctx: SimContext, rt: Runtime): boolean {
   return forced;
 }
 
+/**
+ * Which sources still hang on the network tonight once the night mode has dimmed its sources: a dimmed source lights a smaller disc,
+ * so what hangs beyond it is `getrennt` and draws nothing. The forecast counts only these. Runs after the field is final (it reuses `work`).
+ */
+function nightReach(ctx: SimContext, rt: Runtime): void {
+  const depth = nightModeDepth(ctx, true);
+  if (depth === Infinity) {
+    for (const s of rt.sources) s.nightLit = s.root || (!s.paused && s.nominalDepth >= 0);
+    return;
+  }
+  const saved = rt.sources.map((s) => [s.mode, s.depth] as const);
+  for (const s of rt.sources) {
+    if (s.root) continue;
+    s.mode = s.paused ? 'aus' : !s.guarded && s.baseDraw > EPS && s.nominalDepth >= depth ? 'gedimmt' : 'voll';
+  }
+  runPass(ctx, rt, true);
+  rt.sources.forEach((s, i) => {
+    s.nightLit = s.mode === 'voll' || s.mode === 'gedimmt';
+    s.mode = saved[i]![0];
+    s.depth = saved[i]![1];
+  });
+}
+
 export interface RecomputeOptions { silent: boolean; reveal: boolean }
 
 /** Full recompute of sources, network, field and the derived light slice. Emits light/changed and light/source unless silent. */
@@ -259,11 +285,7 @@ export function recomputeField(ctx: SimContext, rt: Runtime, opts: RecomputeOpti
   });
 
   const oldModes = new Map<number, SourceMode>();
-  const oldDraw = new Map<number, number>();
-  for (const [id, e] of L.source) {
-    oldModes.set(id, e.mode);
-    oldDraw.set(id, e.draw);
-  }
+  for (const [id, e] of L.source) oldModes.set(id, e.mode);
 
   collectSources(ctx, rt);
   runPass(ctx, rt, false);
@@ -350,11 +372,13 @@ export function recomputeField(ctx: SimContext, rt: Runtime, opts: RecomputeOpti
   let lamps = false;
   for (const s of rt.sources) {
     const lit1 = s.mode === 'voll' || s.mode === 'gedimmt';
-    L.source.set(s.id, { mode: s.mode, depth: s.depth, draw: lit1 ? oldDraw.get(s.id) ?? s.baseDraw : 0, spec: s.spec });
+    L.source.set(s.id, { mode: s.mode, depth: s.depth, draw: 0, spec: s.spec });
     if (s.type === 'zehrlampe' && lit1) lamps = true;
     if (!opts.silent && oldModes.has(s.id) && oldModes.get(s.id) !== s.mode) ctx.emit({ type: 'light/source', id: s.id, mode: s.mode });
   }
   if (lamps) rt.blassDirty = true;
+  writeDraws(ctx, rt);                                     // the draw column is current as soon as the field is (pressure follows the lit share)
+  nightReach(ctx, rt);
 
   if (!opts.silent && changed) {
     const ev = { type: 'light/changed' as const, rect: { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 }, newlyLit, newlyRevealed };

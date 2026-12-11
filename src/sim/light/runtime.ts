@@ -27,6 +27,7 @@ export interface Src {
   slotCells: number[] | null;          // cells of the edge-adjacent wabenslot sites (slotBoost)
   guarded: boolean;                    // Hüterlicht
   nominalDepth: number;                // depth with every source at full power; -1 = never reached
+  nightLit: boolean;                   // still connected tonight once the night mode has dimmed its sources (forecast)
   mode: SourceMode; depth: number;     // result of the last recompute
 }
 

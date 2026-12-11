@@ -332,10 +332,14 @@ describe('queries on the field', () => {
 });
 
 describe('performance (ARCHITECTURE 18)', () => {
-  it('a full field recompute on a late-game city takes under 4 ms', () => {
+  it.each(['halten', 'sparen'] as const)('a full field recompute on a late-game city takes under 4 ms (night mode %s)', (mode) => {
     const content = makeTestContent();
     const { sim } = lab({ content, power: 100000 });
     const n = buildLateCity(sim);
+    if (mode !== 'halten') {
+      sim.dispatch({ type: 'debug/effects', effects: [{ k: 'unlockFeature', id: 'nightModes' }] });
+      sim.dispatch({ type: 'light/nightMode', mode });        // adds the night pass the forecast needs
+    }
     expect(n).toBeGreaterThan(250);
     const ids = sim.state.buildings.list.filter((b) => b.type === 'lichtrelais').map((b) => b.id);
     const times: number[] = [];

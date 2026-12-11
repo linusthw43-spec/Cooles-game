@@ -4,7 +4,7 @@ import type { Cell, CommandResult, LightQueries, QuelleState, SimContext } from 
 import { checkDunkelstunde, checkQuelleConvert, checkStimmung } from './commands';
 import { guardsQuelle, quelleHolding, quelleNeed } from './daemmer';
 import { deltaFor, floodPressureOn, forecastFromQuery, measure, pressureOf, queryDyn } from './energy';
-import { ensureField, radiusOf, reachOf, scopeOf, stampSource } from './field';
+import { ensureField, radiusOf, reachOf, scopeOf, slotNeighbourCells, stampSource } from './field';
 import { dunkelstundeActive, ext, floodKind, hasDaemmer, lightSpecOf, weatherDistrict, weatherForecastLength, windowNight } from './runtime';
 import type { Runtime } from './runtime';
 
@@ -55,7 +55,8 @@ export function makeLightQueries(ctx: SimContext): LightQueries {
       const { cx, cy } = rectCenter(rect);
       const district = inMap(c.x, c.y) ? ctx.districtAt(c.x, c.y) : null;
       const bonus = ctx.stat('lightRadius', 0, scopeOf(district, building));
-      const probe = { cx, cy, rCore: radiusOf(spec.core, bonus), rBright: radiusOf(spec.bright, bonus), rDim: radiusOf(spec.dim, bonus), slotCells: null, spec };
+      const slotCells = spec.slotBoost ? slotNeighbourCells(ctx, undefined, rect) : null;
+      const probe = { cx, cy, rCore: radiusOf(spec.core, bonus), rBright: radiusOf(spec.bright, bonus), rDim: radiusOf(spec.dim, bonus), slotCells, spec };
       const radius = reachOf(probe, false);
       const connected = inMap(c.x, c.y) && derived.light.level[idx(c.x, c.y)]! >= 1;
       if (!connected || radius <= 0) return { connected, newlyLit: 0, newlyRevealed: 0, radius };
@@ -66,6 +67,15 @@ export function makeLightQueries(ctx: SimContext): LightQueries {
         work[i] = 0;
         cells.push(i);
       });
+      if (slotCells) {
+        const seen = new Set(cells);
+        for (const i of slotCells) {
+          if (seen.has(i)) continue;
+          seen.add(i);
+          work[i] = 0;
+          cells.push(i);
+        }
+      }
       stampSource(work, probe, false);
       const districtOf = derived.world.district;
       let newlyLit = 0;

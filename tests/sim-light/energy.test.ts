@@ -130,9 +130,29 @@ describe('worked examples of the design document', () => {
     expect(sim.dispatch({ type: 'light/nightMode', mode: 'sparen' })).toEqual({ ok: true });
     const outer = [...sim.derived.light.source.values()].filter((s) => s.depth >= 2).reduce((n, s) => n + s.spec.draw, 0);
     expect(outer).toBeGreaterThan(0);
-    expect(before - sim.q.light.energy().nightDemand).toBeCloseTo(outer * 1.5 * 0.6, 6);
+    // the outer ring draws 40 % instead of 100 %; what hung on a dimmed source beyond its smaller disc is out for the night and draws nothing
+    const saved = before - sim.q.light.energy().nightDemand;
+    expect(saved).toBeGreaterThanOrEqual(outer * 1.5 * 0.6 - 1e-6);
+    expect(saved).toBeLessThanOrEqual(outer * 1.5 + 1e-6);
     sim.dispatch({ type: 'light/nightMode', mode: 'notlicht' });
-    expect(sim.q.light.energy().nightDemand).toBeCloseTo(70 + 97 * 1.5 * 0.4, 6);
+    expect(sim.q.light.energy().nightDemand).toBeLessThanOrEqual(70 + 97 * 1.5 * 0.4 + 1e-6);
+  });
+
+  it('the night demand the forecast counts is the demand the night really has, with night modes cutting chains', () => {
+    for (const mode of ['halten', 'sparen', 'notlicht'] as const) {
+      const { sim } = referenceCity({ banks: true });
+      unlock(sim, 'nightModes');
+      if (mode !== 'halten') sim.dispatch({ type: 'light/nightMode', mode });
+      const day = sim.q.light.energy();
+      const predicted = day.nightDemand - day.buildingDemand;          // light of the coming night
+      releaseClock(sim);
+      jumpTo(sim, 'nacht');
+      sim.advance(1);
+      const e = sim.q.light.energy();
+      expect(sim.state.ext.light.retreat ?? 0).toBe(0);
+      expect(e.lightDemand).toBeCloseTo(predicted, 6);
+      expect(e.nightDemand - e.buildingDemand).toBeCloseTo(predicted, 6);
+    }
   });
 });
 
@@ -225,12 +245,38 @@ describe('demand: phase, pressure, district rules', () => {
     const before = sim.q.light.source(id!)!.draw;
     unlock(sim, 'stimmung');
     sim.dispatch({ type: 'light/stimmung', district: 'laternenviertel', mode: 'kerze' });
-    sim.advance(1);
-    expect(sim.q.light.source(id!)!.draw).toBeCloseTo(before * 0.75, 6);
+    expect(sim.q.light.source(id!)!.draw).toBeCloseTo(before * 0.75, 6);     // at once, not only after the next tick
     expect(l.ctx.stat('saumRate', 2, { district: 'laternenviertel' })).toBe(4);
     expect(l.ctx.stat('alltagChance', 0.35, { district: 'laternenviertel' })).toBeCloseTo(0.6, 6);
     expect(l.ctx.stat('zuversicht', 0, { district: 'laternenviertel' })).toBe(2);
     expect(l.ctx.stat('zuversicht', 0, { district: 'glashafen' })).toBe(0);
+  });
+});
+
+describe('the draw column', () => {
+  it('follows a mode change and a new source at once, with pressure and phase, even while the game stands still', () => {
+    const l = lab({ power: 100 });
+    const sim = l.sim;
+    const ids = mastChain(sim, 2);
+    releaseClock(sim);
+    jumpTo(sim, 'nacht');
+    sim.advance(1);
+    const full = sim.q.light.source(ids[0]!)!.draw;
+    expect(full).toBeGreaterThan(1.5);                    // 1.5 E x pressure x phi
+    unlock(sim, 'nightModes');
+    sim.dispatch({ type: 'light/nightMode', mode: 'notlicht' });
+    expect(sim.q.light.source(ids[0]!)).toMatchObject({ mode: 'gedimmt' });
+    const dimmed = sim.q.light.source(ids[0]!)!.draw;
+    expect(dimmed).toBeGreaterThan(full * 0.4 - 1e-9);    // dimFactor; fewer lit cells raise the pressure a little
+    expect(dimmed).toBeLessThan(full * 0.4 * 1.1);
+    expect(sim.q.light.source(ids[1]!)).toMatchObject({ mode: 'getrennt', draw: 0 });
+    const h = hearth(sim);
+    const n = place(sim, 'lichtmast', h.x + 3, h.y);
+    const fresh = sim.q.light.source(n)!.draw;
+    sim.advance(1);
+    expect(sim.q.light.source(n)!.draw).toBeCloseTo(fresh, 9);
+    const total = [...sim.derived.light.source.values()].reduce((a, e) => a + e.draw, 0);
+    expect(sim.q.light.energy().lightDemand).toBeCloseTo(total, 9);
   });
 });
 
